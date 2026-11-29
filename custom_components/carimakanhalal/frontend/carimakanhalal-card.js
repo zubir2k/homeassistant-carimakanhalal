@@ -1,4 +1,5 @@
-const CARD_VERSION = "0.1.1";
+const CARD_VERSION = "0.2.0";
+const STATIC_BASE = "/carimakanhalal_static";
 
 const CMH_LOGO_SVG = `
 <svg viewBox="0 0 256 256" aria-hidden="true" class="cmh-logo-svg">
@@ -7,6 +8,22 @@ const CMH_LOGO_SVG = `
     <circle cx="168" cy="128" r="28"/>
   </g>
 </svg>`;
+
+let leafletPromise = null;
+
+function ensureLeafletLoaded() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletPromise) return leafletPromise;
+
+  leafletPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `${STATIC_BASE}/leaflet.js`;
+    script.onload = () => resolve(window.L);
+    script.onerror = () => reject(new Error("Failed to load bundled Leaflet"));
+    document.head.appendChild(script);
+  });
+  return leafletPromise;
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -17,12 +34,41 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function cleanPremiseName(rawName) {
+  const name = String(rawName || "Unknown").trim();
+  const cleaned = name.replace(/,\s*\([^)]*(?:SDN\.?\s*BHD\.?|BHD\.?|ENTERPRISE|TRADING)[^)]*\)\s*$/i, "").trim();
+  return cleaned || name;
+}
+
+function buildWebsiteHref(item) {
+  const q = item.name || item.brand || "";
+  return `https://carimakanhalal.com/discover?q=${encodeURIComponent(q)}`;
+}
+
+function buildNavigateAction(item) {
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const lat = encodeURIComponent(item.lat);
+  const lng = encodeURIComponent(item.lng);
+  const labelName = encodeURIComponent(cleanPremiseName(item.name));
+
+  if (isIOS) {
+    return { href: `maps://?daddr=${lat},${lng}&q=${labelName}`, external: false };
+  }
+  if (isAndroid) {
+    return { href: `geo:${lat},${lng}?q=${lat},${lng}(${labelName})`, external: false };
+  }
+  return { href: buildWebsiteHref(item), external: true };
+}
+
 class CariMakanHalalCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._hass = null;
+    this._activeEntity = "zone.home";
     this._tab = "search";
     this._query = "";
     this._loading = false;
@@ -30,6 +76,11 @@ class CariMakanHalalCard extends HTMLElement {
     this._searchResults = null;
     this._totalMatches = 0;
     this._initialized = false;
+    this._map = null;
+    this._tileLayer = null;
+    this._markersLayer = null;
+    this._markerByCode = new Map();
+    this._lastDark = null;
   }
 
   static getStubConfig() {
@@ -52,7 +103,9 @@ class CariMakanHalalCard extends HTMLElement {
       max_results: Number(config.max_results) > 0 ? Number(config.max_results) : 8,
       accent_color: config.accent_color || "",
       show_header: config.show_header !== false,
+      show_map: config.show_map !== false,
     };
+    this._activeEntity = this._config.entity;
 
     if (
       this._config.accent_color &&
@@ -84,7 +137,67 @@ class CariMakanHalalCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 5;
+    return 7;
+  }
+
+  disconnectedCallback() {
+    if (this._map) {
+      this._map.remove();
+      this._map = null;
+    }
+  }
+
+  _isDarkMode() {
+    return Boolean(this._hass?.themes?.darkMode);
+  }
+
+  _getLocationEntities() {
+    if (!this._hass?.states) return [];
+    const list = [];
+    const home = this._hass.states["zone.home"];
+    if (home?.attributes?.latitude != null && home?.attributes?.longitude != null) {
+      list.push({
+        id: "zone.home",
+        label: home.attributes.friendly_name || "Home",
+        lat: Number(home.attributes.latitude),
+        lng: Number(home.attributes.longitude),
+      });
+    }
+    Object.keys(this._hass.states)
+      .filter((eid) => eid.startsWith("person."))
+      .sort()
+      .forEach((eid) => {
+        const st = this._hass.states[eid];
+        if (st?.attributes?.latitude != null && st?.attributes?.longitude != null) {
+          list.push({
+            id: eid,
+            label: st.attributes.friendly_name || eid.replace("person.", ""),
+            lat: Number(st.attributes.latitude),
+            lng: Number(st.attributes.longitude),
+          });
+        }
+      });
+    return list;
+  }
+
+  _getActiveCoords() {
+    const st = this._hass?.states?.[this._activeEntity];
+    if (st?.attributes?.latitude != null && st?.attributes?.longitude != null) {
+      return {
+        lat: Number(st.attributes.latitude),
+        lng: Number(st.attributes.longitude),
+        label: st.attributes.friendly_name || this._activeEntity,
+      };
+    }
+    const home = this._hass?.states?.["zone.home"];
+    if (home?.attributes?.latitude != null && home?.attributes?.longitude != null) {
+      return {
+        lat: Number(home.attributes.latitude),
+        lng: Number(home.attributes.longitude),
+        label: home.attributes.friendly_name || "Home",
+      };
+    }
+    return { lat: 3.139, lng: 101.6869, label: "Malaysia" };
   }
 
   async _runSearch(query) {
@@ -106,7 +219,7 @@ class CariMakanHalalCard extends HTMLElement {
       const resp = await this._hass.callWS({
         type: "carimakanhalal/search",
         query: trimmed,
-        entity_id: this._config.entity || "zone.home",
+        entity_id: this._activeEntity || "zone.home",
         limit: this._config.max_results || 8,
       });
       this._searchResults = resp?.results || [];
@@ -135,39 +248,172 @@ class CariMakanHalalCard extends HTMLElement {
     return entity?.state && entity.state !== "unavailable" ? entity.state : null;
   }
 
-  _getHomeNearbyPlaces() {
-    const entity = this._getEntityState("sensor.carimakanhalal_home_nearby");
-    return entity?.attributes?.places || [];
+  _getHomeNearbySensor() {
+    return this._getEntityState("sensor.carimakanhalal_home_nearby");
+  }
+
+  _getRadiusKm() {
+    const sensor = this._getHomeNearbySensor();
+    return Number(sensor?.attributes?.radius_km || 5);
+  }
+
+  _getActiveItems() {
+    if (this._tab === "new") {
+      return this._getNewPlaces().slice(0, this._config.max_results || 8);
+    }
+    if (this._searchResults !== null) {
+      return this._searchResults;
+    }
+    return this._getHomeNearbySensor()?.attributes?.places || [];
+  }
+
+  async _initMap() {
+    if (!this._config.show_map || this._map) return;
+    const container = this.shadowRoot?.getElementById("cmh-map");
+    if (!container) return;
+
+    try {
+      const L = await ensureLeafletLoaded();
+      if (this._map) return;
+      const coords = this._getActiveCoords();
+      this._map = L.map(container, {
+        zoomControl: true,
+        attributionControl: true,
+      }).setView([coords.lat, coords.lng], 13);
+
+      this._markersLayer = L.layerGroup().addTo(this._map);
+      this._syncMapTiles(L);
+      this._updateMapMarkers();
+    } catch (err) {
+      console.warn("CariMakanHalal map init failed:", err);
+    }
+  }
+
+  _syncMapTiles(L) {
+    if (!this._map) return;
+    const dark = this._isDarkMode();
+    if (this._lastDark === dark && this._tileLayer) return;
+    this._lastDark = dark;
+    if (this._tileLayer) {
+      this._map.removeLayer(this._tileLayer);
+    }
+    const url = dark
+      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+      : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+    const attr = dark ? "&copy; OpenStreetMap &copy; CARTO" : "&copy; OpenStreetMap";
+    this._tileLayer = L.tileLayer(url, { maxZoom: 19, attribution: attr }).addTo(this._map);
+  }
+
+  _updateMapMarkers() {
+    if (!this._map || !this._markersLayer || !window.L) return;
+    const L = window.L;
+    this._syncMapTiles(L);
+    this._markersLayer.clearLayers();
+    this._markerByCode.clear();
+
+    const coords = this._getActiveCoords();
+    const radiusMeters = this._getRadiusKm() * 1000;
+
+    if (this._tab === "search") {
+      L.circle([coords.lat, coords.lng], {
+        radius: radiusMeters,
+        color: "#30444c",
+        weight: 1.5,
+        dashArray: "5 5",
+        fillColor: "#e6b04b",
+        fillOpacity: 0.08,
+      }).addTo(this._markersLayer);
+
+      L.circleMarker([coords.lat, coords.lng], {
+        radius: 6,
+        color: "#ffffff",
+        weight: 2,
+        fillColor: "#2563eb",
+        fillOpacity: 1,
+      })
+        .bindPopup(`<b>${escapeHtml(coords.label)}</b>`)
+        .addTo(this._markersLayer);
+    }
+
+    const items = this._getActiveItems();
+    const pinIcon = L.divIcon({
+      className: "cmh-leaflet-pin",
+      html: `<div class="cmh-pin-shape"><span></span></div>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 26],
+      popupAnchor: [0, -24],
+    });
+
+    const boundsPoints = [[coords.lat, coords.lng]];
+    items.forEach((item, idx) => {
+      if (item.lat == null || item.lng == null) return;
+      const lat = Number(item.lat);
+      const lng = Number(item.lng);
+      boundsPoints.push([lat, lng]);
+
+      const nav = buildNavigateAction(item);
+      const infoHref = buildWebsiteHref(item);
+      const distText = item.distance_km != null ? ` · ${item.distance_km} km` : "";
+      const expText = item.expiry ? `JAKIM exp ${escapeHtml(item.expiry)}` : "";
+      const popupHtml = `
+        <div style="min-width:170px;font-family:inherit;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:3px;">${escapeHtml(cleanPremiseName(item.name))}</div>
+          <div style="font-size:11px;opacity:0.75;margin-bottom:6px;">${expText}${escapeHtml(distText)}</div>
+          <div style="display:flex;gap:8px;font-size:11px;font-weight:600;">
+            <a href="${escapeHtml(infoHref)}" target="_blank" rel="noopener noreferrer">Info</a>
+            <a href="${escapeHtml(nav.href)}" ${nav.external ? 'target="_blank" rel="noopener noreferrer"' : ""}>Navigate</a>
+          </div>
+        </div>
+      `;
+
+      const marker = L.marker([lat, lng], { icon: pinIcon })
+        .bindPopup(popupHtml)
+        .addTo(this._markersLayer);
+      this._markerByCode.set(item.comp_code || String(idx), marker);
+    });
+
+    if (boundsPoints.length > 1) {
+      this._map.fitBounds(boundsPoints, { padding: [24, 24], maxZoom: 14 });
+    } else {
+      this._map.setView([coords.lat, coords.lng], 13);
+    }
+  }
+
+  _focusMarker(key) {
+    const marker = this._markerByCode.get(key);
+    if (!marker || !this._map) return;
+    this._map.setView(marker.getLatLng(), 15, { animate: true });
+    marker.openPopup();
+    this.shadowRoot?.getElementById("cmh-map")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   _render() {
     if (!this.shadowRoot) return;
     if (!this._initialized) {
       this.shadowRoot.innerHTML = `
+        <link rel="stylesheet" href="${STATIC_BASE}/leaflet.css" />
         <style>
           :host {
             --cmh-accent: #e6b04b;
             --cmh-teal: #30444c;
-            --cmh-bg-soft: var(--secondary-background-color, rgba(48, 68, 76, 0.08));
-            --cmh-border: var(--divider-color, rgba(128, 128, 128, 0.2));
-            --cmh-text: var(--primary-text-color, #212121);
-            --cmh-muted: var(--secondary-text-color, #727272);
+            --cmh-teal-dark: #182226;
+            --cmh-border: var(--divider-color, rgba(128, 128, 128, 0.22));
+            --cmh-text: var(--primary-text-color, #1e293b);
+            --cmh-muted: var(--secondary-text-color, #64748b);
+            --cmh-soft: var(--secondary-background-color, rgba(48, 68, 76, 0.06));
             display: block;
           }
           ha-card {
             overflow: hidden;
           }
-          .cmh-wrap {
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-          }
           .cmh-header {
+            background: linear-gradient(135deg, var(--cmh-teal) 0%, var(--cmh-teal-dark) 100%);
+            padding: 13px 15px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 10px;
+            color: #ffffff;
           }
           .cmh-brand {
             display: flex;
@@ -176,60 +422,106 @@ class CariMakanHalalCard extends HTMLElement {
             min-width: 0;
           }
           .cmh-logo-box {
-            width: 34px;
-            height: 34px;
+            width: 36px;
+            height: 36px;
             border-radius: 10px;
-            background: var(--cmh-teal);
+            background: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
           }
           .cmh-logo-svg {
-            width: 22px;
-            height: 22px;
+            width: 21px;
+            height: 21px;
             fill: var(--cmh-accent);
           }
-          .cmh-title-group {
-            display: flex;
-            flex-direction: column;
-            min-width: 0;
+          .cmh-sub {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            opacity: 0.82;
           }
           .cmh-title {
             font-size: 16px;
             font-weight: 700;
-            color: var(--cmh-text);
+            line-height: 1.2;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
           }
-          .cmh-subtitle {
-            font-size: 12px;
-            color: var(--cmh-muted);
-          }
           .cmh-pill {
+            background: rgba(255, 255, 255, 0.94);
+            color: #182226;
             font-size: 11px;
-            font-weight: 600;
+            font-weight: 700;
             padding: 4px 10px;
             border-radius: 999px;
-            background: color-mix(in srgb, var(--cmh-accent) 18%, transparent);
-            color: var(--cmh-text);
-            border: 1px solid color-mix(in srgb, var(--cmh-accent) 45%, transparent);
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
             white-space: nowrap;
+          }
+          .cmh-pill-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--cmh-accent);
+          }
+          .cmh-controls {
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            border-bottom: 1px solid var(--cmh-border);
+          }
+          .cmh-pills-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            flex-wrap: wrap;
+          }
+          .cmh-entity-pills {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+          }
+          .cmh-chip {
+            font-size: 12px;
+            font-weight: 600;
+            padding: 4px 11px;
+            border-radius: 999px;
+            border: 1px solid var(--cmh-border);
+            background: var(--cmh-soft);
+            color: var(--cmh-muted);
+            cursor: pointer;
+          }
+          .cmh-chip.active {
+            background: var(--cmh-teal);
+            border-color: var(--cmh-teal);
+            color: #ffffff;
+          }
+          .cmh-chip.tab-new.active {
+            background: var(--cmh-accent);
+            border-color: var(--cmh-accent);
+            color: #182226;
           }
           .cmh-search-row {
             display: flex;
-            gap: 8px;
+            gap: 6px;
           }
           .cmh-input {
             flex: 1;
             min-width: 0;
-            padding: 9px 12px;
-            border-radius: 10px;
+            padding: 7px 11px;
+            border-radius: 8px;
             border: 1px solid var(--cmh-border);
-            background: var(--cmh-bg-soft);
+            background: var(--cmh-soft);
             color: var(--cmh-text);
-            font-size: 14px;
+            font-size: 13px;
             outline: none;
           }
           .cmh-input:focus {
@@ -237,168 +529,185 @@ class CariMakanHalalCard extends HTMLElement {
           }
           .cmh-btn {
             padding: 0 14px;
-            border-radius: 10px;
+            border-radius: 8px;
             border: none;
             background: var(--cmh-accent);
             color: #182226;
             font-weight: 700;
-            font-size: 13px;
-            cursor: pointer;
-          }
-          .cmh-btn:hover {
-            filter: brightness(1.05);
-          }
-          .cmh-tabs {
-            display: flex;
-            gap: 6px;
-          }
-          .cmh-tab {
-            flex: 1;
-            padding: 7px 10px;
-            border-radius: 8px;
-            border: 1px solid var(--cmh-border);
-            background: transparent;
-            color: var(--cmh-muted);
             font-size: 12px;
-            font-weight: 600;
             cursor: pointer;
           }
-          .cmh-tab.active {
-            background: color-mix(in srgb, var(--cmh-accent) 20%, transparent);
-            border-color: var(--cmh-accent);
-            color: var(--cmh-text);
+          .cmh-map {
+            height: 200px;
+            width: 100%;
+            border-bottom: 1px solid var(--cmh-border);
+            z-index: 1;
+          }
+          .cmh-pin-shape {
+            width: 24px;
+            height: 24px;
+            border-radius: 50% 50% 50% 0;
+            transform: rotate(-45deg);
+            background: #30444c;
+            border: 2px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .cmh-pin-shape span {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #e6b04b;
+            transform: rotate(45deg);
           }
           .cmh-list {
             display: flex;
             flex-direction: column;
-            gap: 8px;
-            max-height: 380px;
+            max-height: 310px;
             overflow-y: auto;
           }
-          .cmh-item {
-            padding: 10px 12px;
-            border-radius: 10px;
-            border: 1px solid var(--cmh-border);
-            background: var(--cmh-bg-soft);
+          .cmh-row {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--cmh-border);
             display: flex;
-            flex-direction: column;
-            gap: 4px;
-          }
-          .cmh-item-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 8px;
-          }
-          .cmh-item-name {
-            font-size: 13px;
-            font-weight: 700;
-            color: var(--cmh-text);
-            line-height: 1.3;
-          }
-          .cmh-dist {
-            font-size: 11px;
-            font-weight: 700;
-            color: var(--cmh-accent);
-            white-space: nowrap;
-          }
-          .cmh-addr {
-            font-size: 12px;
-            color: var(--cmh-muted);
-            line-height: 1.35;
-          }
-          .cmh-meta {
-            display: flex;
-            flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
-            gap: 6px;
-            margin-top: 2px;
+            gap: 10px;
           }
-          .cmh-badges {
+          .cmh-row-left {
             display: flex;
-            flex-wrap: wrap;
-            gap: 5px;
+            align-items: center;
+            gap: 9px;
+            min-width: 0;
+            flex: 1;
           }
-          .cmh-badge {
-            font-size: 10px;
+          .cmh-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+            flex-shrink: 0;
+          }
+          .cmh-dot.expired {
+            background: #ef4444;
+          }
+          .cmh-row-text {
+            min-width: 0;
+          }
+          .cmh-row-name {
+            font-size: 13px;
             font-weight: 600;
-            padding: 2px 7px;
-            border-radius: 6px;
-            background: rgba(128, 128, 128, 0.14);
             color: var(--cmh-text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
           }
-          .cmh-badge.valid {
-            background: rgba(46, 160, 67, 0.16);
-            color: #2ea043;
-          }
-          .cmh-badge.expired {
-            background: rgba(248, 81, 73, 0.16);
-            color: #f85149;
-          }
-          .cmh-links {
-            display: flex;
-            gap: 8px;
+          .cmh-row-meta {
             font-size: 11px;
+            color: var(--cmh-muted);
+            margin-top: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
           }
-          .cmh-link {
-            color: var(--cmh-accent);
+          .cmh-actions {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            flex-shrink: 0;
+          }
+          .cmh-act-info {
+            width: 26px;
+            height: 26px;
+            border-radius: 7px;
+            border: 1px solid var(--cmh-border);
+            background: transparent;
+            color: var(--cmh-muted);
+            font-size: 12px;
+            font-weight: 700;
             text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .cmh-act-map {
+            padding: 5px 9px;
+            border-radius: 7px;
+            border: 1px solid var(--cmh-border);
+            background: transparent;
+            color: var(--cmh-text);
+            font-size: 11px;
             font-weight: 600;
+            cursor: pointer;
+          }
+          .cmh-act-nav {
+            padding: 5px 10px;
+            border-radius: 7px;
+            border: none;
+            background: var(--cmh-teal);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            text-decoration: none;
           }
           .cmh-empty {
-            padding: 18px 10px;
+            padding: 20px 14px;
             text-align: center;
             color: var(--cmh-muted);
             font-size: 13px;
           }
           .cmh-footer {
+            padding: 8px 14px;
             display: flex;
             justify-content: space-between;
             align-items: center;
             font-size: 11px;
             color: var(--cmh-muted);
-            padding-top: 2px;
           }
           .cmh-footer a {
             color: var(--cmh-muted);
-            text-decoration: none;
+            text-decoration: underline;
           }
         </style>
         <ha-card>
-          <div class="cmh-wrap">
-            <div class="cmh-header" id="cmh-header">
-              <div class="cmh-brand">
-                <div class="cmh-logo-box">${CMH_LOGO_SVG}</div>
-                <div class="cmh-title-group">
-                  <div class="cmh-title" id="cmh-title">CariMakanHalal</div>
-                  <div class="cmh-subtitle">JAKIM-certified halal food</div>
-                </div>
+          <div class="cmh-header" id="cmh-header">
+            <div class="cmh-brand">
+              <div class="cmh-logo-box">${CMH_LOGO_SVG}</div>
+              <div>
+                <div class="cmh-sub" id="cmh-sub">JAKIM HALAL</div>
+                <div class="cmh-title" id="cmh-title">CariMakanHalal</div>
               </div>
-              <div class="cmh-pill" id="cmh-total-pill" style="display:none;"></div>
             </div>
-
-            <div class="cmh-tabs">
-              <button class="cmh-tab active" data-tab="search" type="button">Search Nearby</button>
-              <button class="cmh-tab" data-tab="new" type="button">New Halal Places</button>
+            <div class="cmh-pill" id="cmh-total-pill" style="display:none;">
+              <span class="cmh-pill-dot"></span>
+              <span id="cmh-total-text"></span>
             </div>
+          </div>
 
+          <div class="cmh-controls">
+            <div class="cmh-pills-row">
+              <div class="cmh-entity-pills" id="cmh-entity-pills"></div>
+              <button class="cmh-chip tab-new" id="cmh-tab-new" type="button">New Places</button>
+            </div>
             <form class="cmh-search-row" id="cmh-form">
               <input
                 class="cmh-input"
                 id="cmh-input"
                 type="text"
-                placeholder="Search halal food (e.g. kopi, nasi, subway)..."
+                placeholder="Search halal food (kopi, nasi...)"
               />
               <button class="cmh-btn" type="submit">Cari</button>
             </form>
+          </div>
 
-            <div class="cmh-list" id="cmh-list"></div>
+          <div class="cmh-map" id="cmh-map"></div>
+          <div class="cmh-list" id="cmh-list"></div>
 
-            <div class="cmh-footer">
-              <span id="cmh-status"></span>
-              <a href="https://carimakanhalal.com/discover" target="_blank" rel="noopener noreferrer">carimakanhalal.com</a>
-            </div>
+          <div class="cmh-footer">
+            <span id="cmh-status"></span>
+            <a href="https://carimakanhalal.com/discover" target="_blank" rel="noopener noreferrer">Data: CariMakanHalal</a>
           </div>
         </ha-card>
       `;
@@ -411,28 +720,26 @@ class CariMakanHalalCard extends HTMLElement {
         this._runSearch(input.value);
       });
 
-      this.shadowRoot.querySelectorAll(".cmh-tab").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          this._tab = btn.dataset.tab;
-          this._updateDynamicParts();
-        });
+      this.shadowRoot.getElementById("cmh-tab-new").addEventListener("click", () => {
+        this._tab = this._tab === "new" ? "search" : "new";
+        this._updateDynamicParts();
       });
 
       this._initialized = true;
+      this._initMap();
     }
 
     const header = this.shadowRoot.getElementById("cmh-header");
-    if (header) {
-      header.style.display = this._config.show_header ? "flex" : "none";
-    }
+    if (header) header.style.display = this._config.show_header ? "flex" : "none";
+
+    const mapEl = this.shadowRoot.getElementById("cmh-map");
+    if (mapEl) mapEl.style.display = this._config.show_map ? "block" : "none";
+
     const titleEl = this.shadowRoot.getElementById("cmh-title");
-    if (titleEl) {
-      titleEl.textContent = this._config.title || "CariMakanHalal";
-    }
+    if (titleEl) titleEl.textContent = this._config.title || "CariMakanHalal";
+
     const inputEl = this.shadowRoot.getElementById("cmh-input");
-    if (inputEl && inputEl.value !== this._query) {
-      inputEl.value = this._query;
-    }
+    if (inputEl && inputEl.value !== this._query) inputEl.value = this._query;
 
     this._updateDynamicParts();
   }
@@ -440,131 +747,137 @@ class CariMakanHalalCard extends HTMLElement {
   _updateDynamicParts() {
     if (!this.shadowRoot || !this._initialized) return;
 
+    const coords = this._getActiveCoords();
+    const subEl = this.shadowRoot.getElementById("cmh-sub");
+    if (subEl) subEl.textContent = `JAKIM HALAL · ${coords.label}`;
+
     const totalPill = this.shadowRoot.getElementById("cmh-total-pill");
+    const totalText = this.shadowRoot.getElementById("cmh-total-text");
     const total = this._getTotalPremises();
-    if (totalPill) {
+    if (totalPill && totalText) {
       if (total) {
-        totalPill.textContent = `${Number(total).toLocaleString()} certified`;
-        totalPill.style.display = "inline-block";
+        totalText.textContent = `${Number(total).toLocaleString()} Halal`;
+        totalPill.style.display = "inline-flex";
       } else {
         totalPill.style.display = "none";
       }
     }
 
-    this.shadowRoot.querySelectorAll(".cmh-tab").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.tab === this._tab);
-    });
+    const pillsEl = this.shadowRoot.getElementById("cmh-entity-pills");
+    if (pillsEl) {
+      const entities = this._getLocationEntities();
+      pillsEl.innerHTML = entities
+        .map(
+          (ent) =>
+            `<button class="cmh-chip ${this._tab === "search" && this._activeEntity === ent.id ? "active" : ""}" data-eid="${escapeHtml(ent.id)}" type="button">${escapeHtml(ent.label)}</button>`
+        )
+        .join("");
+      pillsEl.querySelectorAll(".cmh-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this._activeEntity = btn.dataset.eid;
+          this._tab = "search";
+          if (this._query) {
+            this._runSearch(this._query);
+          } else {
+            this._updateDynamicParts();
+          }
+        });
+      });
+    }
+
+    const newTabBtn = this.shadowRoot.getElementById("cmh-tab-new");
+    if (newTabBtn) {
+      const newCount = this._getNewPlaces().length;
+      newTabBtn.textContent = newCount ? `New Places (${newCount})` : "New Places";
+      newTabBtn.classList.toggle("active", this._tab === "new");
+    }
 
     const form = this.shadowRoot.getElementById("cmh-form");
-    if (form) {
-      form.style.display = this._tab === "search" ? "flex" : "none";
-    }
+    if (form) form.style.display = this._tab === "search" ? "flex" : "none";
 
     const listEl = this.shadowRoot.getElementById("cmh-list");
     const statusEl = this.shadowRoot.getElementById("cmh-status");
     if (!listEl || !statusEl) return;
 
-    if (this._tab === "search") {
-      if (this._loading) {
-        listEl.innerHTML = `<div class="cmh-empty">Searching CariMakanHalal...</div>`;
-        statusEl.textContent = "Searching...";
-        return;
-      }
-      if (this._error) {
-        listEl.innerHTML = `<div class="cmh-empty">${escapeHtml(this._error)}</div>`;
-        statusEl.textContent = "Error";
-        return;
-      }
-      const items =
-        this._searchResults !== null ? this._searchResults : this._getHomeNearbyPlaces();
-      if (!items.length) {
-        listEl.innerHTML = `<div class="cmh-empty">${
-          this._query
+    if (this._tab === "search" && this._loading) {
+      listEl.innerHTML = `<div class="cmh-empty">Searching CariMakanHalal...</div>`;
+      statusEl.textContent = "Searching...";
+      return;
+    }
+    if (this._tab === "search" && this._error) {
+      listEl.innerHTML = `<div class="cmh-empty">${escapeHtml(this._error)}</div>`;
+      statusEl.textContent = "Error";
+      return;
+    }
+
+    const items = this._getActiveItems();
+    if (!items.length) {
+      listEl.innerHTML = `<div class="cmh-empty">${
+        this._tab === "new"
+          ? "No recent outlets available yet."
+          : this._query
             ? "No JAKIM-certified premises matched your search."
-            : "Enter a keyword above to search nearby halal places."
-        }</div>`;
-        statusEl.textContent = this._query ? "0 matches" : "Ready";
-        return;
-      }
-      listEl.innerHTML = items.map((item) => this._renderItem(item)).join("");
+            : "Search a keyword above (e.g. kopi, nasi, subway)."
+      }</div>`;
+      statusEl.textContent = this._tab === "new" ? "0 new outlets" : "Ready";
+      this._updateMapMarkers();
+      return;
+    }
+
+    listEl.innerHTML = items.map((item, idx) => this._renderRow(item, idx)).join("");
+    listEl.querySelectorAll(".cmh-act-map").forEach((btn) => {
+      btn.addEventListener("click", () => this._focusMarker(btn.dataset.key));
+    });
+
+    if (this._tab === "search") {
       statusEl.textContent =
         this._totalMatches > items.length
           ? `Showing ${items.length} of ${this._totalMatches.toLocaleString()} matches`
           : `${items.length} result${items.length === 1 ? "" : "s"}`;
     } else {
-      const outlets = this._getNewPlaces().slice(0, this._config.max_results || 8);
-      if (!outlets.length) {
-        listEl.innerHTML = `<div class="cmh-empty">No recent outlets available yet.</div>`;
-        statusEl.textContent = "0 new outlets";
-        return;
-      }
-      listEl.innerHTML = outlets.map((item) => this._renderItem(item)).join("");
-      statusEl.textContent = `${outlets.length} latest outlets`;
+      statusEl.textContent = `${items.length} latest outlets`;
     }
+
+    this._updateMapMarkers();
   }
 
-  _renderItem(item) {
-    const name = escapeHtml(item.name || "Unknown");
-    const address = escapeHtml(item.address || item.state || "");
-    const dist =
-      item.distance_km !== undefined && item.distance_km !== null
-        ? `${item.distance_km} km`
-        : "";
-    const expiry = item.expiry ? `JAKIM exp ${escapeHtml(item.expiry)}` : "";
-    const expiryClass = item.is_expired ? "expired" : "valid";
-    const stateBadge = item.state ? `<span class="cmh-badge">${escapeHtml(item.state)}</span>` : "";
-    const expBadge = expiry ? `<span class="cmh-badge ${expiryClass}">${expiry}</span>` : "";
-    const tags = Array.isArray(item.menu_tags)
-      ? item.menu_tags
-          .slice(0, 2)
-          .map((t) => `<span class="cmh-badge">${escapeHtml(t)}</span>`)
-          .join("")
-      : "";
+  _renderRow(item, idx) {
+    const key = escapeHtml(item.comp_code || String(idx));
+    const displayName = escapeHtml(cleanPremiseName(item.name));
+    const fullName = escapeHtml(item.name || "");
+    const parts = [];
+    if (item.expiry) parts.push(`JAKIM exp ${item.expiry}`);
+    if (item.distance_km != null) parts.push(`${item.distance_km} km`);
+    else if (item.state) parts.push(item.state);
 
-    let links = "";
+    const meta = escapeHtml(parts.join(" · "));
+    const dotClass = item.is_expired ? "cmh-dot expired" : "cmh-dot";
+    const infoHref = escapeHtml(buildWebsiteHref(item));
+
+    let mapBtn = "";
+    let navBtn = "";
     if (item.lat != null && item.lng != null) {
-      const ua = navigator.userAgent || "";
-      const isIOS = /iPhone|iPad|iPod/i.test(ua);
-      const isAndroid = /Android/i.test(ua);
-      const lat = encodeURIComponent(item.lat);
-      const lng = encodeURIComponent(item.lng);
-      const labelName = encodeURIComponent(item.name || "Halal Food");
-
-      let href = `https://carimakanhalal.com/discover?q=${encodeURIComponent(item.name || item.brand || "")}`;
-      let linkText = "CariMakanHalal";
-      let targetAttrs = 'target="_blank" rel="noopener noreferrer"';
-
-      if (isIOS) {
-        href = `maps://?daddr=${lat},${lng}&q=${labelName}`;
-        linkText = "Navigate";
-        targetAttrs = "";
-      } else if (isAndroid) {
-        href = `geo:${lat},${lng}?q=${lat},${lng}(${labelName})`;
-        linkText = "Navigate";
-        targetAttrs = "";
+      if (this._config.show_map) {
+        mapBtn = `<button class="cmh-act-map" data-key="${key}" type="button">Map</button>`;
       }
-
-      links = `
-        <div class="cmh-links">
-          <a class="cmh-link" href="${escapeHtml(href)}" ${targetAttrs}>${linkText}</a>
-        </div>
-      `;
+      const nav = buildNavigateAction(item);
+      const target = nav.external ? 'target="_blank" rel="noopener noreferrer"' : "";
+      navBtn = `<a class="cmh-act-nav" href="${escapeHtml(nav.href)}" ${target}>Navigate</a>`;
     }
 
     return `
-      <div class="cmh-item">
-        <div class="cmh-item-top">
-          <div class="cmh-item-name">${name}</div>
-          ${dist ? `<div class="cmh-dist">${escapeHtml(dist)}</div>` : ""}
-        </div>
-        ${address ? `<div class="cmh-addr">${address}</div>` : ""}
-        <div class="cmh-meta">
-          <div class="cmh-badges">
-            ${stateBadge}
-            ${expBadge}
-            ${tags}
+      <div class="cmh-row">
+        <div class="cmh-row-left">
+          <span class="${dotClass}"></span>
+          <div class="cmh-row-text">
+            <div class="cmh-row-name" title="${fullName}">${displayName}</div>
+            <div class="cmh-row-meta">${meta}</div>
           </div>
-          ${links}
+        </div>
+        <div class="cmh-actions">
+          <a class="cmh-act-info" href="${infoHref}" target="_blank" rel="noopener noreferrer" title="View on CariMakanHalal">i</a>
+          ${mapBtn}
+          ${navBtn}
         </div>
       </div>
     `;
@@ -580,7 +893,7 @@ if (!window.customCards.some((c) => c.type === "carimakanhalal-card")) {
   window.customCards.push({
     type: "carimakanhalal-card",
     name: "CariMakanHalal Card",
-    description: "Search JAKIM-certified halal food premises and view newly certified outlets.",
+    description: "Interactive map & search for JAKIM-certified halal food premises.",
     preview: true,
   });
 }

@@ -20,6 +20,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     if hass.data.get(_REGISTERED_KEY):
         return
     websocket_api.async_register_command(hass, ws_search)
+    websocket_api.async_register_command(hass, ws_location)
     hass.data[_REGISTERED_KEY] = True
 
 
@@ -75,4 +76,38 @@ async def ws_search(
                 for r in resp.results[:limit]
             ],
         },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/location",
+        vol.Required("lat"): vol.Coerce(float),
+        vol.Required("lng"): vol.Coerce(float),
+    }
+)
+@websocket_api.async_response
+async def ws_location(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict,
+) -> None:
+    """Fetch JAKIM-certified listings at a specific snapshot coordinate."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "CariMakanHalal is not loaded.")
+        return
+
+    coordinator: CariMakanHalalCoordinator = entries[0].runtime_data
+    try:
+        listings = await coordinator.async_get_location_listings(
+            lat=float(msg["lat"]), lng=float(msg["lng"])
+        )
+    except CariMakanHalalError as err:
+        connection.send_error(msg["id"], "api_error", str(err))
+        return
+
+    connection.send_result(
+        msg["id"],
+        {"listings": [listing_to_dict(item) for item in listings]},
     )

@@ -205,7 +205,7 @@ class CariMakanHalalLocationNearbySensor(CariMakanHalalEntity, SensorEntity):
                     "tags": list(pt.tags),
                     "distance_km": round(dist, 2),
                 }
-                for pt, dist in loc.nearby_points[:limit]
+                for pt, dist in loc.nearby_points[:50]
             ],
         }
         if loc.nearby_search is not None:

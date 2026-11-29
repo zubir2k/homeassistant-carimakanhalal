@@ -1,0 +1,59 @@
+search:
+  fields:
+    query:
+      required: true
+      example: "kopi"
+      selector:
+        text:
+    entity_id:
+      required: false
+      example: "zone.home"
+      selector:
+        entity:
+          domain:
+            - zone
+            - person
+    latitude:
+      required: false
+      example: 2.992
+      selector:
+        number:
+          min: -90
+          max: 90
+          step: any
+          mode: box
+    longitude:
+      required: false
+      example: 101.79
+      selector:
+        number:
+          min: -180
+          max: 180
+          step: any
+          mode: box
+    limit:
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 25
+          step: 1
+          mode: box
+
+get_new_places:
+  fields:
+    state:
+      required: false
+      example: "Selangor"
+      selector:
+        text:
+    limit:
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 25
+          step: 1
+          mode: box

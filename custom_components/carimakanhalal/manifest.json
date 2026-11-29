@@ -1,0 +1,24 @@
+{
+  "domain": "carimakanhalal",
+  "name": "CariMakanHalal",
+  "codeowners": [
+    "@zubir2k"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "person",
+    "zone"
+  ],
+  "documentation": "https://github.com/zubir2k/homeassistant-carimakanhalal",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/zubir2k/homeassistant-carimakanhalal/issues",
+  "quality_scale": "silver",
+  "requirements": [
+    "python-carimakanhalal>=0.1.0"
+  ],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

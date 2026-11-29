@@ -1,0 +1,10 @@
+{
+  "services": {
+    "search": {
+      "service": "mdi:magnify"
+    },
+    "get_new_places": {
+      "service": "mdi:store-plus"
+    }
+  }
+}

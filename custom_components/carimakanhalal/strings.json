@@ -1,0 +1,88 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "CariMakanHalal",
+        "description": "Connect to CariMakanHalal (carimakanhalal.com) to track JAKIM-certified halal food premises around your home.",
+        "data": {
+          "radius_km": "Nearby search radius (km)",
+          "max_results": "Maximum results in sensor attributes",
+          "default_query": "Default nearby search keyword (optional, e.g. kopi)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach carimakanhalal.com. Please try again later."
+    },
+    "abort": {
+      "already_configured": "CariMakanHalal is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "CariMakanHalal Options",
+        "data": {
+          "radius_km": "Nearby search radius (km)",
+          "max_results": "Maximum results in sensor attributes",
+          "default_query": "Default nearby search keyword (optional, e.g. kopi)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total_premises": {
+        "name": "Total certified premises"
+      },
+      "new_places": {
+        "name": "New halal places"
+      },
+      "home_nearby": {
+        "name": "Home nearby"
+      }
+    }
+  },
+  "services": {
+    "search": {
+      "name": "Search halal premises",
+      "description": "Search JAKIM-certified halal food premises by keyword and optional location.",
+      "fields": {
+        "query": {
+          "name": "Query",
+          "description": "Keyword to search (e.g. kopi, nasi, subway)."
+        },
+        "entity_id": {
+          "name": "Location entity",
+          "description": "Zone or person entity with GPS coordinates (defaults to zone.home)."
+        },
+        "latitude": {
+          "name": "Latitude",
+          "description": "Explicit latitude (overrides entity_id)."
+        },
+        "longitude": {
+          "name": "Longitude",
+          "description": "Explicit longitude (overrides entity_id)."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Maximum number of results to return."
+        }
+      }
+    },
+    "get_new_places": {
+      "name": "Get new halal places",
+      "description": "Retrieve recently certified halal outlets from CariMakanHalal.",
+      "fields": {
+        "state": {
+          "name": "State",
+          "description": "Optional Malaysian state filter (e.g. Selangor, Kuala Lumpur)."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Maximum number of outlets to return."
+        }
+      }
+    }
+  }
+}

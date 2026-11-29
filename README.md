@@ -1,0 +1,96 @@
+![CariMakanHalal](custom_components/carimakanhalal/brand/logo@2x.png)
+
+[![GitHub Repo stars](https://img.shields.io/github/stars/zubir2k/homeassistant-carimakanhalal?style=social)](https://github.com/zubir2k/homeassistant-carimakanhalal/stargazers)
+[![hacs_badge](https://img.shields.io/badge/HACS-Integration-41BDF5.svg)](https://github.com/hacs/integration)
+![GitHub all releases](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=Download%20Count&suffix=%20installs&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.carimakanhalal.total)
+[![Buy](https://img.shields.io/badge/Belanja-Coffee-yellow.svg)](https://zubirco.de/buymecoffee)
+[![GitHub Release](https://img.shields.io/github/release/zubir2k/homeassistant-carimakanhalal.svg)](https://github.com/zubir2k/homeassistant-carimakanhalal/releases/)
+
+> [!Note]
+> Requires Home Assistant 2024.11 or newer. On Home Assistant 2026.11+ it installs from **Settings > Marketplace**.
+
+**CariMakanHalal** brings Malaysia's JAKIM-certified halal food directory from [carimakanhalal.com](https://carimakanhalal.com/discover) into Home Assistant, complete with sensors, search service actions, and an interactive Lovelace dashboard card.
+
+## Features
+
+- **Total Certified Premises Sensor** (`sensor.carimakanhalal_total_premises`): Tracks total JAKIM-certified halal food premises nationwide, Peninsular vs. East Malaysia counts, covered states, and dataset revision.
+- **New Halal Places Sensor** (`sensor.carimakanhalal_new_places`): Tracks recently certified/updated outlets with brand, state, address, certificate expiry, and coordinates.
+- **Home Nearby Sensor** (`sensor.carimakanhalal_home_nearby`): Counts certified halal food clusters within your configured radius around `zone.home`.
+- **Service Actions**:
+  - `carimakanhalal.search`: Search JAKIM-certified halal premises by keyword (e.g., `kopi`, `nasi`, `subway`) around any `zone.*`, `person.*`, or explicit GPS coordinates.
+  - `carimakanhalal.get_new_places`: Retrieve recently certified halal outlets, optionally filtered by Malaysian state.
+- **Bundled Lovelace Card** (`custom:carimakanhalal-card`): Interactive search bar, **Search Nearby** and **New Halal Places** tabs, distance in km, JAKIM certificate expiry badges, and one-tap **Maps** / **Waze** links.
+
+## Installation
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=zubir2k&repository=homeassistant-carimakanhalal&category=integration)
+
+1. Click the button above (or add `https://github.com/zubir2k/homeassistant-carimakanhalal` as a custom repository in HACS / **Settings > Marketplace**).
+2. Download **CariMakanHalal** and restart Home Assistant.
+
+### Manual Installation
+
+Copy the `custom_components/carimakanhalal` folder into your Home Assistant `config/custom_components/` directory and restart Home Assistant.
+
+## Setup
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=carimakanhalal)
+
+1. Go to **Settings > Devices & services > Add integration** (or click the button above).
+2. Search for **CariMakanHalal**.
+3. Configure your nearby search radius (`km`), maximum results in attributes, and optional default search keyword.
+4. Click **Submit**. You can adjust these settings anytime via **Configure**.
+
+## Dashboard Card
+
+The integration automatically registers `/carimakanhalal_static/carimakanhalal-card.js`. Add it to any dashboard:
+
+```yaml
+type: custom:carimakanhalal-card
+title: CariMakanHalal
+entity: zone.home
+default_query: kopi
+max_results: 8
+```
+
+## Example Automation
+
+```yaml
+alias: Notify on New Halal Places in Selangor
+trigger:
+  - platform: state
+    entity_id: sensor.carimakanhalal_new_places
+action:
+  - action: carimakanhalal.get_new_places
+    data:
+      state: Selangor
+      limit: 5
+    response_variable: new_halal
+  - action: notify.mobile_app_phone
+    data:
+      title: "New JAKIM Halal Places ({{ new_halal.count }})"
+      message: >
+        {% for item in new_halal.outlets %}
+        - {{ item.name }} ({{ item.state }})
+        {% endfor %}
+```
+
+## 🗑️ Removal
+
+1. Go to **Settings > Devices & services**, open **CariMakanHalal**, click the three-dot menu, and select **Delete**.
+2. Remove **CariMakanHalal** from HACS / **Settings > Marketplace** (or delete `custom_components/carimakanhalal`).
+3. Restart Home Assistant.
+
+## 🎖️ Credits & Attribution
+
+- **CariMakanHalal Platform**: Created and maintained by **Firdaus Puzi** ([firdauspuzi.com](https://firdauspuzi.com/)) — [carimakanhalal.com](https://carimakanhalal.com/) | Threads [@carimakanhalal_app](https://www.threads.com/@carimakanhalal_app).
+- **Halal Certification Data**: Sourced from JAKIM's Halal Certification Directory (MYeHALAL) as indexed by CariMakanHalal.
+- **Python Client**: Powered by [`python-carimakanhalal`](https://pypi.org/project/python-carimakanhalal/) on PyPI.
+
+## 📢 Join us
+
+Join the Malaysian smart home community at [Home Assistant Malaysia](https://www.facebook.com/groups/homeassistantmalaysia).
+
+## 📄 License
+
+This project is licensed under the [MIT License](LICENSE).

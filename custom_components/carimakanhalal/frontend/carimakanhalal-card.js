@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.3.1";
 const STATIC_BASE = "/carimakanhalal_static";
 
 const CMH_LOGO_SVG = `
@@ -9,7 +9,7 @@ const CMH_LOGO_SVG = `
   </g>
 </svg>`;
 
-const ICON_LOCATE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:block;margin:7px auto;"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8m8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14"/></svg>`;
+const ICON_LOCATE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:block;"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8m8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14"/></svg>`;
 
 let leafletPromise = null;
 
@@ -314,9 +314,6 @@ class CariMakanHalalCard extends HTMLElement {
   }
 
   _getActiveItems() {
-    if (this._tab === "new") {
-      return this._getNewPlaces().slice(0, this._config.max_results || 8);
-    }
     if (this._searchResults !== null) {
       return this._searchResults;
     }
@@ -357,7 +354,7 @@ class CariMakanHalalCard extends HTMLElement {
         options: { position: "topleft" },
         onAdd() {
           const bar = L.DomUtil.create("div", "leaflet-bar leaflet-control");
-          const a = L.DomUtil.create("a", "", bar);
+          const a = L.DomUtil.create("a", "cmh-loc-btn", bar);
           a.href = "#";
           a.role = "button";
           a.title = "Current location";
@@ -691,6 +688,11 @@ class CariMakanHalalCard extends HTMLElement {
             border-bottom: 1px solid var(--cmh-border);
             z-index: 1;
           }
+          .cmh-loc-btn {
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+          }
           .cmh-pin-shape {
             width: 24px;
             height: 24px;
@@ -837,7 +839,6 @@ class CariMakanHalalCard extends HTMLElement {
           <div class="cmh-controls">
             <div class="cmh-pills-row">
               <div class="cmh-entity-pills" id="cmh-entity-pills"></div>
-              <button class="cmh-chip tab-new" id="cmh-tab-new" type="button">New Places</button>
             </div>
             <form class="cmh-search-row" id="cmh-form">
               <input
@@ -864,14 +865,7 @@ class CariMakanHalalCard extends HTMLElement {
       const input = this.shadowRoot.getElementById("cmh-input");
       form.addEventListener("submit", (ev) => {
         ev.preventDefault();
-        this._tab = "search";
         this._runSearch(input.value);
-      });
-
-      this.shadowRoot.getElementById("cmh-tab-new").addEventListener("click", () => {
-        this._tab = this._tab === "new" ? "search" : "new";
-        this._userInteracted = false;
-        this._updateDynamicParts();
       });
 
       this._initialized = true;
@@ -935,26 +929,16 @@ class CariMakanHalalCard extends HTMLElement {
       });
     }
 
-    const newTabBtn = this.shadowRoot.getElementById("cmh-tab-new");
-    if (newTabBtn) {
-      const newCount = this._getNewPlaces().length;
-      newTabBtn.textContent = newCount ? `New Places (${newCount})` : "New Places";
-      newTabBtn.classList.toggle("active", this._tab === "new");
-    }
-
-    const form = this.shadowRoot.getElementById("cmh-form");
-    if (form) form.style.display = this._tab === "search" ? "flex" : "none";
-
     const listEl = this.shadowRoot.getElementById("cmh-list");
     const statusEl = this.shadowRoot.getElementById("cmh-status");
     if (!listEl || !statusEl) return;
 
-    if (this._tab === "search" && this._loading) {
+    if (this._loading) {
       listEl.innerHTML = `<div class="cmh-empty">Searching CariMakanHalal...</div>`;
       statusEl.textContent = "Searching...";
       return;
     }
-    if (this._tab === "search" && this._error) {
+    if (this._error) {
       listEl.innerHTML = `<div class="cmh-empty">${escapeHtml(this._error)}</div>`;
       statusEl.textContent = "Error";
       return;
@@ -963,13 +947,11 @@ class CariMakanHalalCard extends HTMLElement {
     const items = this._getActiveItems();
     if (!items.length) {
       listEl.innerHTML = `<div class="cmh-empty">${
-        this._tab === "new"
-          ? "No recent outlets available yet."
-          : this._query
-            ? "No JAKIM-certified premises matched your search."
-            : "Search a keyword above (e.g. kopi, nasi, subway)."
+        this._query
+          ? "No JAKIM-certified premises matched your search."
+          : "Search a keyword above (e.g. kopi, nasi, subway)."
       }</div>`;
-      statusEl.textContent = this._tab === "new" ? "0 new outlets" : "Ready";
+      statusEl.textContent = "Ready";
       this._updateMapMarkers();
       return;
     }
@@ -979,14 +961,10 @@ class CariMakanHalalCard extends HTMLElement {
       btn.addEventListener("click", () => this._focusMarker(btn.dataset.key));
     });
 
-    if (this._tab === "search") {
-      statusEl.textContent =
-        this._totalMatches > items.length
-          ? `Showing ${items.length} of ${this._totalMatches.toLocaleString()} matches`
-          : `${items.length} result${items.length === 1 ? "" : "s"}`;
-    } else {
-      statusEl.textContent = `${items.length} latest outlets`;
-    }
+    statusEl.textContent =
+      this._totalMatches > items.length
+        ? `Showing ${items.length} of ${this._totalMatches.toLocaleString()} matches`
+        : `${items.length} result${items.length === 1 ? "" : "s"}`;
 
     this._updateMapMarkers();
   }

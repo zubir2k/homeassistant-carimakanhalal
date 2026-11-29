@@ -1,4 +1,4 @@
-![CariMakanHalal](custom_components/carimakanhalal/brand/logo@2x.png)
+![CariMakanHalal](custom_components/carimakanhalal/brand/logo.png)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/zubir2k/homeassistant-carimakanhalal?style=social)](https://github.com/zubir2k/homeassistant-carimakanhalal/stargazers)
 [![hacs_badge](https://img.shields.io/badge/HACS-Integration-41BDF5.svg)](https://github.com/hacs/integration)
@@ -48,8 +48,6 @@ Copy the `custom_components/carimakanhalal` folder into your Home Assistant `con
 
 ## Dashboard Card
 
-![CariMakanHalal Card Preview](screenshots/card-preview.png)
-
 The integration automatically registers `/carimakanhalal_static/carimakanhalal-card.js`. Add **CariMakanHalal Card** from the Lovelace card picker (with full visual UI settings) or via YAML:
 
 ```yaml
@@ -61,6 +59,7 @@ show_map: true
 map_height: 220
 dark_tiles: auto
 ```
+![CariMakanHalal Card Preview](screenshots/card-preview.png)
 
 ## Example Automation
 
@@ -92,9 +91,8 @@ action:
 
 ## 🎖️ Credits & Attribution
 
-- **CariMakanHalal Platform**: Created and maintained by **Firdaus Puzi** ([firdauspuzi.com](https://firdauspuzi.com/)) — [carimakanhalal.com](https://carimakanhalal.com/) | Threads [@carimakanhalal_app](https://www.threads.com/@carimakanhalal_app).
+- **CariMakanHalal Platform**: Created and maintained by **[Firdaus Puzi](https://github.com/frdspuzi)** - [carimakanhalal.com](https://carimakanhalal.com/)
 - **Halal Certification Data**: Sourced from JAKIM's Halal Certification Directory (MYeHALAL) as indexed by CariMakanHalal.
-- **Python Client**: Powered by [`python-carimakanhalal`](https://pypi.org/project/python-carimakanhalal/) on PyPI.
 
 ## 📢 Join us
 

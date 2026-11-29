@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 const STATIC_BASE = "/carimakanhalal_static";
 
 const CMH_LOGO_SVG = `
@@ -9,10 +9,12 @@ const CMH_LOGO_SVG = `
   </g>
 </svg>`;
 
+const ICON_LOCATE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:block;margin:7px auto;"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8m8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14"/></svg>`;
+
 let leafletPromise = null;
 
 function ensureLeafletLoaded() {
-  if (window.L) return Promise.resolve(window.L);
+  if (window.L && window.L.map) return Promise.resolve(window.L);
   if (leafletPromise) return leafletPromise;
 
   leafletPromise = new Promise((resolve, reject) => {
@@ -36,7 +38,9 @@ function escapeHtml(value) {
 
 function cleanPremiseName(rawName) {
   const name = String(rawName || "Unknown").trim();
-  const cleaned = name.replace(/,\s*\([^)]*(?:SDN\.?\s*BHD\.?|BHD\.?|ENTERPRISE|TRADING)[^)]*\)\s*$/i, "").trim();
+  const cleaned = name
+    .replace(/,\s*\([^)]*(?:SDN\.?\s*BHD\.?|BHD\.?|ENTERPRISE|TRADING)[^)]*\)\s*$/i, "")
+    .trim();
   return cleaned || name;
 }
 
@@ -81,6 +85,14 @@ class CariMakanHalalCard extends HTMLElement {
     this._markersLayer = null;
     this._markerByCode = new Map();
     this._lastDark = null;
+    this._userInteracted = false;
+    this._ro = null;
+    this._lastW = 0;
+    this._lastH = 0;
+  }
+
+  static getConfigElement() {
+    return document.createElement("carimakanhalal-card-editor");
   }
 
   static getStubConfig() {
@@ -89,6 +101,10 @@ class CariMakanHalalCard extends HTMLElement {
       entity: "zone.home",
       default_query: "kopi",
       max_results: 8,
+      show_header: true,
+      show_map: true,
+      map_height: 220,
+      dark_tiles: "auto",
     };
   }
 
@@ -104,8 +120,11 @@ class CariMakanHalalCard extends HTMLElement {
       accent_color: config.accent_color || "",
       show_header: config.show_header !== false,
       show_map: config.show_map !== false,
+      map_height: Number(config.map_height) >= 150 ? Number(config.map_height) : 220,
+      dark_tiles: config.dark_tiles || "auto",
     };
     this._activeEntity = this._config.entity;
+    this._userInteracted = false;
 
     if (
       this._config.accent_color &&
@@ -116,6 +135,8 @@ class CariMakanHalalCard extends HTMLElement {
     } else {
       this.style.removeProperty("--cmh-accent");
     }
+
+    this.style.setProperty("--cmh-map-height", `${this._config.map_height}px`);
 
     if (!this._query && this._config.default_query) {
       this._query = this._config.default_query;
@@ -141,42 +162,60 @@ class CariMakanHalalCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._ro) {
+      this._ro.disconnect();
+      this._ro = null;
+    }
     if (this._map) {
       this._map.remove();
       this._map = null;
     }
   }
 
-  _isDarkMode() {
+  _isDarkTiles() {
+    if (this._config.dark_tiles === "true") return true;
+    if (this._config.dark_tiles === "false") return false;
     return Boolean(this._hass?.themes?.darkMode);
   }
 
+  /**
+   * Show only zone.home, the currently logged-in HA user's person.*,
+   * and the explicitly configured entity (if different), matching Jejak Masjid.
+   */
   _getLocationEntities() {
     if (!this._hass?.states) return [];
     const list = [];
-    const home = this._hass.states["zone.home"];
-    if (home?.attributes?.latitude != null && home?.attributes?.longitude != null) {
-      list.push({
-        id: "zone.home",
-        label: home.attributes.friendly_name || "Home",
-        lat: Number(home.attributes.latitude),
-        lng: Number(home.attributes.longitude),
-      });
+    const seen = new Set();
+    const userId = this._hass.user?.id;
+    const configured = this._config.entity;
+
+    const addEntity = (eid) => {
+      if (!eid || seen.has(eid)) return;
+      const st = this._hass.states[eid];
+      if (st?.attributes?.latitude != null && st?.attributes?.longitude != null) {
+        seen.add(eid);
+        list.push({
+          id: eid,
+          label: st.attributes.friendly_name || eid.replace(/^(person|zone)\./, ""),
+          lat: Number(st.attributes.latitude),
+          lng: Number(st.attributes.longitude),
+        });
+      }
+    };
+
+    addEntity("zone.home");
+
+    if (userId) {
+      const ownPerson = Object.keys(this._hass.states).find(
+        (eid) =>
+          eid.startsWith("person.") &&
+          this._hass.states[eid]?.attributes?.user_id === userId
+      );
+      if (ownPerson) addEntity(ownPerson);
     }
-    Object.keys(this._hass.states)
-      .filter((eid) => eid.startsWith("person."))
-      .sort()
-      .forEach((eid) => {
-        const st = this._hass.states[eid];
-        if (st?.attributes?.latitude != null && st?.attributes?.longitude != null) {
-          list.push({
-            id: eid,
-            label: st.attributes.friendly_name || eid.replace("person.", ""),
-            lat: Number(st.attributes.latitude),
-            lng: Number(st.attributes.longitude),
-          });
-        }
-      });
+
+    if (configured) addEntity(configured);
+
     return list;
   }
 
@@ -197,7 +236,11 @@ class CariMakanHalalCard extends HTMLElement {
         label: home.attributes.friendly_name || "Home",
       };
     }
-    return { lat: 3.139, lng: 101.6869, label: "Malaysia" };
+    return {
+      lat: Number(this._hass?.config?.latitude || 3.139),
+      lng: Number(this._hass?.config?.longitude || 101.6869),
+      label: "Malaysia",
+    };
   }
 
   async _runSearch(query) {
@@ -269,20 +312,85 @@ class CariMakanHalalCard extends HTMLElement {
 
   async _initMap() {
     if (!this._config.show_map || this._map) return;
-    const container = this.shadowRoot?.getElementById("cmh-map");
-    if (!container) return;
+    const el = this.shadowRoot?.getElementById("cmh-map");
+    if (!el) return;
 
     try {
       const L = await ensureLeafletLoaded();
       if (this._map) return;
+
       const coords = this._getActiveCoords();
-      this._map = L.map(container, {
+      this._userInteracted = false;
+      this._map = L.map(el, {
         zoomControl: true,
         attributionControl: true,
-      }).setView([coords.lat, coords.lng], 13);
+        scrollWheelZoom: false,
+      });
+      this._map.setView([coords.lat, coords.lng], 13);
 
-      this._markersLayer = L.layerGroup().addTo(this._map);
       this._syncMapTiles(L);
+      this._markersLayer = L.layerGroup().addTo(this._map);
+
+      this._map.on("dragstart", () => {
+        this._userInteracted = true;
+      });
+      this._map.on("zoomstart", (e) => {
+        if (e && e.originalEvent) this._userInteracted = true;
+      });
+
+      // Locate control under zoom buttons (Jejak Masjid pattern)
+      const card = this;
+      const Locate = L.Control.extend({
+        options: { position: "topleft" },
+        onAdd() {
+          const bar = L.DomUtil.create("div", "leaflet-bar leaflet-control");
+          const a = L.DomUtil.create("a", "", bar);
+          a.href = "#";
+          a.role = "button";
+          a.title = "Current location";
+          a.ariaLabel = "Current location";
+          a.innerHTML = ICON_LOCATE;
+          L.DomEvent.disableClickPropagation(bar);
+          L.DomEvent.on(a, "click", (e) => {
+            L.DomEvent.preventDefault(e);
+            card._userInteracted = false;
+            card._fitOrCenter(true);
+          });
+          return bar;
+        },
+      });
+      new Locate().addTo(this._map);
+
+      // ResizeObserver + delayed invalidateSize so Leaflet renders reliably in HA shadow DOM
+      this._lastW = 0;
+      this._lastH = 0;
+      this._ro = new ResizeObserver(() => {
+        if (!this._map || !el.clientWidth || !el.clientHeight) return;
+        const w = el.clientWidth;
+        const h = el.clientHeight;
+        if (Math.abs(w - this._lastW) > 2 || Math.abs(h - this._lastH) > 2) {
+          this._lastW = w;
+          this._lastH = h;
+          this._map._sizeChanged = true;
+          this._map.invalidateSize({ pan: false });
+          if (!this._userInteracted) this._fitOrCenter();
+        }
+      });
+      this._ro.observe(el);
+
+      setTimeout(() => {
+        if (!this._map) return;
+        this._map._sizeChanged = true;
+        this._map.invalidateSize({ pan: false });
+        if (!this._userInteracted) this._fitOrCenter();
+      }, 150);
+      setTimeout(() => {
+        if (!this._map) return;
+        this._map._sizeChanged = true;
+        this._map.invalidateSize({ pan: false });
+        if (!this._userInteracted) this._fitOrCenter();
+      }, 450);
+
       this._updateMapMarkers();
     } catch (err) {
       console.warn("CariMakanHalal map init failed:", err);
@@ -291,17 +399,48 @@ class CariMakanHalalCard extends HTMLElement {
 
   _syncMapTiles(L) {
     if (!this._map) return;
-    const dark = this._isDarkMode();
+    const dark = this._isDarkTiles();
     if (this._lastDark === dark && this._tileLayer) return;
     this._lastDark = dark;
     if (this._tileLayer) {
       this._map.removeLayer(this._tileLayer);
     }
-    const url = dark
-      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-      : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-    const attr = dark ? "&copy; OpenStreetMap &copy; CARTO" : "&copy; OpenStreetMap";
-    this._tileLayer = L.tileLayer(url, { maxZoom: 19, attribution: attr }).addTo(this._map);
+    if (dark) {
+      this._tileLayer = L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+        {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap &copy; CARTO | CariMakanHalal',
+        }
+      ).addTo(this._map);
+    } else {
+      // HA pages send no Referer, and OSM blocks tiles without referrerPolicy
+      this._tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        referrerPolicy: "strict-origin-when-cross-origin",
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | CariMakanHalal',
+      }).addTo(this._map);
+    }
+  }
+
+  _fitOrCenter(force = false) {
+    if (!this._map) return;
+    if (this._userInteracted && !force) return;
+
+    const coords = this._getActiveCoords();
+    const items = this._getActiveItems();
+    const pts = [[coords.lat, coords.lng]];
+    items.forEach((item) => {
+      if (item.lat != null && item.lng != null) {
+        pts.push([Number(item.lat), Number(item.lng)]);
+      }
+    });
+
+    if (pts.length > 1) {
+      this._map.fitBounds(pts, { padding: [26, 26], maxZoom: 14 });
+    } else {
+      this._map.setView([coords.lat, coords.lng], 13);
+    }
   }
 
   _updateMapMarkers() {
@@ -344,12 +483,10 @@ class CariMakanHalalCard extends HTMLElement {
       popupAnchor: [0, -24],
     });
 
-    const boundsPoints = [[coords.lat, coords.lng]];
     items.forEach((item, idx) => {
       if (item.lat == null || item.lng == null) return;
       const lat = Number(item.lat);
       const lng = Number(item.lng);
-      boundsPoints.push([lat, lng]);
 
       const nav = buildNavigateAction(item);
       const infoHref = buildWebsiteHref(item);
@@ -359,7 +496,7 @@ class CariMakanHalalCard extends HTMLElement {
         <div style="min-width:170px;font-family:inherit;">
           <div style="font-weight:700;font-size:13px;margin-bottom:3px;">${escapeHtml(cleanPremiseName(item.name))}</div>
           <div style="font-size:11px;opacity:0.75;margin-bottom:6px;">${expText}${escapeHtml(distText)}</div>
-          <div style="display:flex;gap:8px;font-size:11px;font-weight:600;">
+          <div style="display:flex;gap:10px;font-size:11px;font-weight:600;">
             <a href="${escapeHtml(infoHref)}" target="_blank" rel="noopener noreferrer">Info</a>
             <a href="${escapeHtml(nav.href)}" ${nav.external ? 'target="_blank" rel="noopener noreferrer"' : ""}>Navigate</a>
           </div>
@@ -372,16 +509,13 @@ class CariMakanHalalCard extends HTMLElement {
       this._markerByCode.set(item.comp_code || String(idx), marker);
     });
 
-    if (boundsPoints.length > 1) {
-      this._map.fitBounds(boundsPoints, { padding: [24, 24], maxZoom: 14 });
-    } else {
-      this._map.setView([coords.lat, coords.lng], 13);
-    }
+    this._fitOrCenter(false);
   }
 
   _focusMarker(key) {
     const marker = this._markerByCode.get(key);
     if (!marker || !this._map) return;
+    this._userInteracted = true;
     this._map.setView(marker.getLatLng(), 15, { animate: true });
     marker.openPopup();
     this.shadowRoot?.getElementById("cmh-map")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -397,6 +531,7 @@ class CariMakanHalalCard extends HTMLElement {
             --cmh-accent: #e6b04b;
             --cmh-teal: #30444c;
             --cmh-teal-dark: #182226;
+            --cmh-map-height: 220px;
             --cmh-border: var(--divider-color, rgba(128, 128, 128, 0.22));
             --cmh-text: var(--primary-text-color, #1e293b);
             --cmh-muted: var(--secondary-text-color, #64748b);
@@ -538,7 +673,7 @@ class CariMakanHalalCard extends HTMLElement {
             cursor: pointer;
           }
           .cmh-map {
-            height: 200px;
+            height: var(--cmh-map-height);
             width: 100%;
             border-bottom: 1px solid var(--cmh-border);
             z-index: 1;
@@ -722,6 +857,7 @@ class CariMakanHalalCard extends HTMLElement {
 
       this.shadowRoot.getElementById("cmh-tab-new").addEventListener("click", () => {
         this._tab = this._tab === "new" ? "search" : "new";
+        this._userInteracted = false;
         this._updateDynamicParts();
       });
 
@@ -776,6 +912,7 @@ class CariMakanHalalCard extends HTMLElement {
         btn.addEventListener("click", () => {
           this._activeEntity = btn.dataset.eid;
           this._tab = "search";
+          this._userInteracted = false;
           if (this._query) {
             this._runSearch(this._query);
           } else {
@@ -884,8 +1021,106 @@ class CariMakanHalalCard extends HTMLElement {
   }
 }
 
+class CariMakanHalalCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._draw();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._draw();
+  }
+
+  _draw() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (s) =>
+        ({
+          title: "Heading label",
+          entity: "Default location (zone or person)",
+          default_query: "Default search keyword (optional)",
+          max_results: "Max results",
+          show_header: "Show header banner",
+          show_map: "Show interactive map",
+          map_height: "Map height (px)",
+          dark_tiles: "Map style",
+          accent_color: "Accent color (optional)",
+        })[s.name] || s.name;
+
+      this._form.addEventListener("value-changed", (ev) => {
+        const v = { ...ev.detail.value };
+        if (!v.default_query) delete v.default_query;
+        if (!v.accent_color) delete v.accent_color;
+        this._config = v;
+        this.dispatchEvent(
+          new CustomEvent("config-changed", {
+            detail: { config: this._config },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      });
+      this.appendChild(this._form);
+    }
+
+    this._form.hass = this._hass;
+    this._form.data = {
+      title: "CariMakanHalal",
+      entity: "zone.home",
+      default_query: "",
+      max_results: 8,
+      show_header: true,
+      show_map: true,
+      map_height: 220,
+      dark_tiles: "auto",
+      accent_color: "",
+      ...this._config,
+    };
+    this._form.schema = [
+      { name: "title", selector: { text: {} } },
+      { name: "entity", selector: { entity: { domain: ["zone", "person"] } } },
+      { name: "default_query", selector: { text: {} } },
+      {
+        type: "grid",
+        name: "",
+        schema: [
+          { name: "show_header", selector: { boolean: {} } },
+          { name: "show_map", selector: { boolean: {} } },
+          {
+            name: "max_results",
+            selector: { number: { min: 1, max: 25, step: 1, mode: "box" } },
+          },
+          {
+            name: "map_height",
+            selector: { number: { min: 150, max: 500, step: 10, mode: "box" } },
+          },
+          {
+            name: "dark_tiles",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "auto", label: "Follow theme" },
+                  { value: "true", label: "Always dark" },
+                  { value: "false", label: "Always light" },
+                ],
+              },
+            },
+          },
+          { name: "accent_color", selector: { text: {} } },
+        ],
+      },
+    ];
+  }
+}
+
 if (!customElements.get("carimakanhalal-card")) {
   customElements.define("carimakanhalal-card", CariMakanHalalCard);
+}
+if (!customElements.get("carimakanhalal-card-editor")) {
+  customElements.define("carimakanhalal-card-editor", CariMakanHalalCardEditor);
 }
 
 window.customCards = window.customCards || [];
@@ -895,6 +1130,7 @@ if (!window.customCards.some((c) => c.type === "carimakanhalal-card")) {
     name: "CariMakanHalal Card",
     description: "Interactive map & search for JAKIM-certified halal food premises.",
     preview: true,
+    documentationURL: "https://github.com/zubir2k/homeassistant-carimakanhalal",
   });
 }
 

@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.3.0";
 const STATIC_BASE = "/carimakanhalal_static";
 
 const CMH_LOGO_SVG = `
@@ -98,7 +98,6 @@ class CariMakanHalalCard extends HTMLElement {
   static getStubConfig() {
     return {
       title: "CariMakanHalal",
-      entity: "zone.home",
       default_query: "kopi",
       max_results: 8,
       show_header: true,
@@ -114,7 +113,7 @@ class CariMakanHalalCard extends HTMLElement {
     }
     this._config = {
       title: config.title || "CariMakanHalal",
-      entity: config.entity || "zone.home",
+      entity: config.entity || "",
       default_query: config.default_query || "",
       max_results: Number(config.max_results) > 0 ? Number(config.max_results) : 8,
       accent_color: config.accent_color || "",
@@ -123,7 +122,7 @@ class CariMakanHalalCard extends HTMLElement {
       map_height: Number(config.map_height) >= 150 ? Number(config.map_height) : 220,
       dark_tiles: config.dark_tiles || "auto",
     };
-    this._activeEntity = this._config.entity;
+    this._activeEntity = this._config.entity || "";
     this._userInteracted = false;
 
     if (
@@ -151,6 +150,12 @@ class CariMakanHalalCard extends HTMLElement {
   set hass(hass) {
     const firstSet = !this._hass;
     this._hass = hass;
+    if (firstSet || !this._activeEntity) {
+      const entities = this._getLocationEntities();
+      if (!this._activeEntity || !entities.some((e) => e.id === this._activeEntity)) {
+        this._activeEntity = entities[0]?.id || "zone.home";
+      }
+    }
     if (firstSet && this._query && this._searchResults === null) {
       this._runSearch(this._query);
     }
@@ -179,8 +184,8 @@ class CariMakanHalalCard extends HTMLElement {
   }
 
   /**
-   * Show only zone.home, the currently logged-in HA user's person.*,
-   * and the explicitly configured entity (if different), matching Jejak Masjid.
+   * Show the currently logged-in HA user's person.* first (traveller-first),
+   * followed by zone.home and any explicitly configured entity.
    */
   _getLocationEntities() {
     if (!this._hass?.states) return [];
@@ -203,7 +208,7 @@ class CariMakanHalalCard extends HTMLElement {
       }
     };
 
-    addEntity("zone.home");
+    if (configured) addEntity(configured);
 
     if (userId) {
       const ownPerson = Object.keys(this._hass.states).find(
@@ -214,7 +219,7 @@ class CariMakanHalalCard extends HTMLElement {
       if (ownPerson) addEntity(ownPerson);
     }
 
-    if (configured) addEntity(configured);
+    addEntity("zone.home");
 
     return list;
   }
@@ -291,12 +296,20 @@ class CariMakanHalalCard extends HTMLElement {
     return entity?.state && entity.state !== "unavailable" ? entity.state : null;
   }
 
-  _getHomeNearbySensor() {
-    return this._getEntityState("sensor.carimakanhalal_home_nearby");
+  _getActiveNearbySensor() {
+    if (!this._hass?.states) return null;
+    const target = this._activeEntity || "zone.home";
+    const match = Object.values(this._hass.states).find(
+      (st) =>
+        st.entity_id.startsWith("sensor.") &&
+        st.attributes?.source === target &&
+        Array.isArray(st.attributes?.nearby_points)
+    );
+    return match || this._getEntityState("sensor.carimakanhalal_home_nearby");
   }
 
   _getRadiusKm() {
-    const sensor = this._getHomeNearbySensor();
+    const sensor = this._getActiveNearbySensor();
     return Number(sensor?.attributes?.radius_km || 5);
   }
 
@@ -307,7 +320,7 @@ class CariMakanHalalCard extends HTMLElement {
     if (this._searchResults !== null) {
       return this._searchResults;
     }
-    return this._getHomeNearbySensor()?.attributes?.places || [];
+    return this._getActiveNearbySensor()?.attributes?.places || [];
   }
 
   async _initMap() {
@@ -1039,7 +1052,7 @@ class CariMakanHalalCardEditor extends HTMLElement {
       this._form.computeLabel = (s) =>
         ({
           title: "Heading label",
-          entity: "Default location (zone or person)",
+          entity: "Location (blank = current user, fallback Home)",
           default_query: "Default search keyword (optional)",
           max_results: "Max results",
           show_header: "Show header banner",
@@ -1051,6 +1064,7 @@ class CariMakanHalalCardEditor extends HTMLElement {
 
       this._form.addEventListener("value-changed", (ev) => {
         const v = { ...ev.detail.value };
+        if (!v.entity) delete v.entity;
         if (!v.default_query) delete v.default_query;
         if (!v.accent_color) delete v.accent_color;
         this._config = v;
@@ -1068,7 +1082,7 @@ class CariMakanHalalCardEditor extends HTMLElement {
     this._form.hass = this._hass;
     this._form.data = {
       title: "CariMakanHalal",
-      entity: "zone.home",
+      entity: "",
       default_query: "",
       max_results: 8,
       show_header: true,

@@ -16,7 +16,11 @@ from carimakanhalal import (
 
 from custom_components.carimakanhalal.config_flow import _async_can_reach, _clean
 from custom_components.carimakanhalal.const import CONF_DEFAULT_QUERY, CONF_MAX_RESULTS, CONF_RADIUS
-from custom_components.carimakanhalal.coordinator import listing_to_dict
+from custom_components.carimakanhalal.coordinator import (
+    CariMakanHalalData,
+    CariMakanHalalLocationData,
+    listing_to_dict,
+)
 
 
 def test_clean_options() -> None:
@@ -105,3 +109,19 @@ def test_sample_models_compatibility() -> None:
 
     sr = SearchResponse(results=[SearchResult(listing=Listing("C1", "N1", None, "A", "Selangor", 10, None, 3.0, 101.7), distance_meters=100.0)], total_matches=1)
     assert sr.total_matches == 1
+
+    loc = CariMakanHalalLocationData(
+        entity_id="person.zubir",
+        label="Zubir",
+        lat=2.992,
+        lng=101.79,
+        nearby_points=[(SnapshotPoint(lat=2.99, lng=101.79, count=2, tags=("kopi",)), 0.2)],
+    )
+    data = CariMakanHalalData(
+        revision="14339-abc",
+        coverage=["MY-10"],
+        snapshot=snap,
+        new_places=np_resp,
+        locations={"person.zubir": loc},
+    )
+    assert data.locations["person.zubir"].label == "Zubir"

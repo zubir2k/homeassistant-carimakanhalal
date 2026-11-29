@@ -40,6 +40,9 @@
       },
       "home_nearby": {
         "name": "Home nearby"
+      },
+      "person_nearby": {
+        "name": "{person} nearby"
       }
     }
   },

@@ -41,6 +41,18 @@ type CariMakanHalalConfigEntry = ConfigEntry[CariMakanHalalCoordinator]
 
 
 @dataclass
+class CariMakanHalalLocationData:
+    """Nearby halal food data for a single tracked person or zone."""
+
+    entity_id: str
+    label: str
+    lat: float
+    lng: float
+    nearby_points: list[tuple[SnapshotPoint, float]] = field(default_factory=list)
+    nearby_search: SearchResponse | None = None
+
+
+@dataclass
 class CariMakanHalalData:
     """Snapshot of CariMakanHalal data managed by the coordinator."""
 
@@ -48,10 +60,7 @@ class CariMakanHalalData:
     coverage: list[str]
     snapshot: MapSnapshot
     new_places: NewPlacesResponse
-    nearby_points: list[tuple[SnapshotPoint, float]] = field(default_factory=list)
-    nearby_search: SearchResponse | None = None
-    home_lat: float | None = None
-    home_lng: float | None = None
+    locations: dict[str, CariMakanHalalLocationData] = field(default_factory=dict)
 
 
 class CariMakanHalalCoordinator(DataUpdateCoordinator[CariMakanHalalData]):
@@ -89,13 +98,35 @@ class CariMakanHalalCoordinator(DataUpdateCoordinator[CariMakanHalalData]):
     def default_query(self) -> str:
         return str(self.config_entry.options.get(CONF_DEFAULT_QUERY, DEFAULT_QUERY)).strip()
 
-    def _get_home_coords(self) -> tuple[float | None, float | None]:
-        state = self.hass.states.get("zone.home")
-        if state and ATTR_LATITUDE in state.attributes and ATTR_LONGITUDE in state.attributes:
-            return float(state.attributes[ATTR_LATITUDE]), float(state.attributes[ATTR_LONGITUDE])
-        if self.hass.config.latitude is not None and self.hass.config.longitude is not None:
-            return float(self.hass.config.latitude), float(self.hass.config.longitude)
-        return None, None
+    def _collect_tracked_entities(self) -> list[tuple[str, str, float, float]]:
+        """Return (entity_id, label, lat, lng) for every person.* with GPS and zone.home."""
+        targets: list[tuple[str, str, float, float]] = []
+
+        for entity_id in sorted(self.hass.states.async_entity_ids("person")):
+            state = self.hass.states.get(entity_id)
+            if state is None:
+                continue
+            lat = state.attributes.get(ATTR_LATITUDE)
+            lng = state.attributes.get(ATTR_LONGITUDE)
+            if lat is not None and lng is not None:
+                label = str(state.attributes.get("friendly_name") or entity_id.split(".", 1)[1])
+                targets.append((entity_id, label, float(lat), float(lng)))
+            else:
+                _LOGGER.debug("Skipping %s as it lacks GPS coordinates", entity_id)
+
+        home = self.hass.states.get("zone.home")
+        if home is not None:
+            lat = home.attributes.get(ATTR_LATITUDE)
+            lng = home.attributes.get(ATTR_LONGITUDE)
+            if lat is not None and lng is not None:
+                label = str(home.attributes.get("friendly_name") or "Home")
+                targets.append(("zone.home", label, float(lat), float(lng)))
+        elif self.hass.config.latitude is not None and self.hass.config.longitude is not None:
+            targets.append(
+                ("zone.home", "Home", float(self.hass.config.latitude), float(self.hass.config.longitude))
+            )
+
+        return targets
 
     async def _async_update_data(self) -> CariMakanHalalData:
         try:
@@ -113,21 +144,27 @@ class CariMakanHalalCoordinator(DataUpdateCoordinator[CariMakanHalalData]):
 
             new_places = await self.client.get_new_places()
 
-            home_lat, home_lng = self._get_home_coords()
-            near_pts: list[tuple[SnapshotPoint, float]] = []
-            near_search: SearchResponse | None = None
-
-            if home_lat is not None and home_lng is not None:
+            locations: dict[str, CariMakanHalalLocationData] = {}
+            for entity_id, label, lat, lng in self._collect_tracked_entities():
                 near_pts = nearby_points(
                     self._cached_snapshot.locations,
-                    lat=home_lat,
-                    lng=home_lng,
+                    lat=lat,
+                    lng=lng,
                     radius_km=self.radius_km,
                 )
+                near_search: SearchResponse | None = None
                 if self.default_query:
                     near_search = await self.client.search(
-                        self.default_query, lat=home_lat, lng=home_lng
+                        self.default_query, lat=lat, lng=lng
                     )
+                locations[entity_id] = CariMakanHalalLocationData(
+                    entity_id=entity_id,
+                    label=label,
+                    lat=lat,
+                    lng=lng,
+                    nearby_points=near_pts,
+                    nearby_search=near_search,
+                )
 
             if self._was_unavailable:
                 _LOGGER.info("CariMakanHalal service is back online (revision %s)", revision)
@@ -138,10 +175,7 @@ class CariMakanHalalCoordinator(DataUpdateCoordinator[CariMakanHalalData]):
                 coverage=self._cached_coverage,
                 snapshot=self._cached_snapshot,
                 new_places=new_places,
-                nearby_points=near_pts,
-                nearby_search=near_search,
-                home_lat=home_lat,
-                home_lng=home_lng,
+                locations=locations,
             )
         except CariMakanHalalError as err:
             if not self._was_unavailable:

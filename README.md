@@ -9,17 +9,22 @@
 > [!Note]
 > Requires Home Assistant 2024.11 or newer. On Home Assistant 2026.11+ it installs from **Settings > Marketplace**.
 
-**CariMakanHalal** brings Malaysia's JAKIM-certified halal food directory from [carimakanhalal.com](https://carimakanhalal.com/discover) into Home Assistant, complete with sensors, search service actions, and an interactive Lovelace dashboard card.
+**CariMakanHalal** brings Malaysia's JAKIM-certified halal food directory from [carimakanhalal.com](https://carimakanhalal.com/discover) into Home Assistant, built for travellers with per-person GPS sensors, search service actions, and an interactive map card.
 
 ## Features
 
+- **Per-Person Traveller Sensors** (`sensor.carimakanhalal_<person>_nearby`): Automatically tracks every `person.*` entity with GPS coordinates (and `sensor.carimakanhalal_home_nearby` for `zone.home`), computing nearby certified halal points locally within your configured radius.
 - **Total Certified Premises Sensor** (`sensor.carimakanhalal_total_premises`): Tracks total JAKIM-certified halal food premises nationwide, Peninsular vs. East Malaysia counts, covered states, and dataset revision.
 - **New Halal Places Sensor** (`sensor.carimakanhalal_new_places`): Tracks recently certified/updated outlets with brand, state, address, certificate expiry, and coordinates.
-- **Home Nearby Sensor** (`sensor.carimakanhalal_home_nearby`): Counts certified halal food clusters within your configured radius around `zone.home`.
 - **Service Actions**:
-  - `carimakanhalal.search`: Search JAKIM-certified halal premises by keyword (e.g., `kopi`, `nasi`, `subway`) around any `zone.*`, `person.*`, or explicit GPS coordinates.
+  - `carimakanhalal.search`: Search JAKIM-certified halal premises by keyword (e.g., `kopi`, `nasi`, `subway`) around any `person.*`, `zone.*`, or explicit GPS coordinates.
   - `carimakanhalal.get_new_places`: Retrieve recently certified halal outlets, optionally filtered by Malaysian state.
-- **Bundled Lovelace Card** (`custom:carimakanhalal-card`): Interactive search bar, **Search Nearby** and **New Halal Places** tabs, distance in km, JAKIM certificate expiry badges, and one-tap **Maps** / **Waze** links.
+- **Bundled Interactive Map Card** (`custom:carimakanhalal-card`):
+  - Defaults to the **currently logged-in user's `person.*`** entity with a quick-switch pill to `Home`.
+  - **Unfiltered view** plots all nearby points with **category-specific amber pins** (`kopi`, `ayam`, `burger`, `pizza`, `nasi`, `roti-pastri`, `kedai-serbaneka`, etc.) and lazy-loads outlet details when tapped.
+  - **Live keyword search** with **All** reset, **`i` (Info → `carimakanhalal.com`)**, **`Map`** focus, and device-aware **`Navigate`** (`maps://` on iOS, `geo:` on Android, `carimakanhalal.com` on desktop).
+  - Includes a **Visual Card Editor** (`ha-form`) in the Lovelace UI.
+- **Privacy-First Design**: Background polling filters nearby points locally without sending your GPS. See [PRIVACY.md](PRIVACY.md) for full details.
 
 ## Installation
 
@@ -43,14 +48,16 @@ Copy the `custom_components/carimakanhalal` folder into your Home Assistant `con
 
 ## Dashboard Card
 
-The integration automatically registers `/carimakanhalal_static/carimakanhalal-card.js`. Add it to any dashboard:
+The integration automatically registers `/carimakanhalal_static/carimakanhalal-card.js`. Add **CariMakanHalal Card** from the Lovelace card picker (with full visual UI settings) or via YAML:
 
 ```yaml
 type: custom:carimakanhalal-card
 title: CariMakanHalal
-entity: zone.home
-default_query: kopi
 max_results: 8
+show_header: true
+show_map: true
+map_height: 220
+dark_tiles: auto
 ```
 
 ## Example Automation

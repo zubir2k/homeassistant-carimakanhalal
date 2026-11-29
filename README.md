@@ -48,6 +48,8 @@ Copy the `custom_components/carimakanhalal` folder into your Home Assistant `con
 
 ## Dashboard Card
 
+![CariMakanHalal Card Preview](screenshots/card-preview.png)
+
 The integration automatically registers `/carimakanhalal_static/carimakanhalal-card.js`. Add **CariMakanHalal Card** from the Lovelace card picker (with full visual UI settings) or via YAML:
 
 ```yaml

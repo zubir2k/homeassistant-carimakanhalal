@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "0.1.1";
 
 const CMH_LOGO_SVG = `
 <svg viewBox="0 0 256 256" aria-hidden="true" class="cmh-logo-svg">
@@ -523,12 +523,30 @@ class CariMakanHalalCard extends HTMLElement {
 
     let links = "";
     if (item.lat != null && item.lng != null) {
+      const ua = navigator.userAgent || "";
+      const isIOS = /iPhone|iPad|iPod/i.test(ua);
+      const isAndroid = /Android/i.test(ua);
       const lat = encodeURIComponent(item.lat);
       const lng = encodeURIComponent(item.lng);
+      const labelName = encodeURIComponent(item.name || "Halal Food");
+
+      let href = `https://carimakanhalal.com/discover?q=${encodeURIComponent(item.name || item.brand || "")}`;
+      let linkText = "CariMakanHalal";
+      let targetAttrs = 'target="_blank" rel="noopener noreferrer"';
+
+      if (isIOS) {
+        href = `maps://?daddr=${lat},${lng}&q=${labelName}`;
+        linkText = "Navigate";
+        targetAttrs = "";
+      } else if (isAndroid) {
+        href = `geo:${lat},${lng}?q=${lat},${lng}(${labelName})`;
+        linkText = "Navigate";
+        targetAttrs = "";
+      }
+
       links = `
         <div class="cmh-links">
-          <a class="cmh-link" href="https://maps.google.com/?q=${lat},${lng}" target="_blank" rel="noopener noreferrer">Maps</a>
-          <a class="cmh-link" href="https://waze.com/ul?ll=${lat},${lng}&navigate=yes" target="_blank" rel="noopener noreferrer">Waze</a>
+          <a class="cmh-link" href="${escapeHtml(href)}" ${targetAttrs}>${linkText}</a>
         </div>
       `;
     }

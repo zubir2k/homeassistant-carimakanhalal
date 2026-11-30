@@ -1,5 +1,5 @@
 const CARD_VERSION = "0.4.0";
-const STATIC_BASE = "/carimakanhalal_static";
+const STATIC_BASE = new URL(".", import.meta.url).href.replace(/\/$/, "");
 
 const CMH_LOGO_SVG = `
 <svg viewBox="0 0 256 256" aria-hidden="true" class="cmh-logo-svg">

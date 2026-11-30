@@ -15,7 +15,7 @@ Your privacy is a core principle in the design of the **CariMakanHalal** Home As
 * **Keyword Search (`Cari` / `carimakanhalal.search`)**: When you actively run a keyword search in the Lovelace card or via the `carimakanhalal.search` service, `q`, `lat`, and `lng` of the selected `person.*` or `zone.home` are sent to `https://carimakanhalal.com/api/search` so results can be sorted by distance. **No Home Assistant usernames, entity IDs, or device identifiers are ever included.**
 
 ## 3. Third-Party Services & Links
-* **Map Tiles**: The bundled Lovelace map card (`carimakanhalal-card`) loads OpenStreetMap tiles (light mode, with `strict-origin-when-cross-origin` referrer policy) or CARTO tiles (dark mode) directly in your browser for the visible viewport.
+* **Map Tiles**: The bundled Lovelace map card (`carimakanhalal-card`) loads OpenStreetMap tiles (with `strict-origin-when-cross-origin` referrer policy, styled via CSS filter in dark mode) directly in your browser for the visible viewport.
 * **Info & Navigation**: Tapping **`i` (Info)** opens `carimakanhalal.com` in your browser; tapping **Navigate** on mobile launches your device's native navigation app (`maps://` on iOS, `geo:` on Android). No Home Assistant tokens or personal history are shared.
 
 ## 4. Telemetry & Analytics

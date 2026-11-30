@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.4.1";
 const STATIC_BASE = new URL(".", import.meta.url).href.replace(/\/$/, "");
 
 const CMH_LOGO_SVG = `
@@ -79,6 +79,16 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function safeUrl(u) {
+  if (!u) return "";
+  try {
+    const p = new URL(u, window.location.href);
+    return (p.protocol === "http:" || p.protocol === "https:" || p.protocol === "maps:" || p.protocol === "geo:") ? p.href : "";
+  } catch {
+    return "";
+  }
 }
 
 function cleanPremiseName(rawName) {
@@ -404,8 +414,8 @@ class CariMakanHalalCard extends HTMLElement {
           <div style="font-weight:700;font-size:12px;">${escapeHtml(cleanPremiseName(item.name))}</div>
           ${expText ? `<div style="font-size:10px;opacity:0.75;margin:2px 0;">${expText}</div>` : ""}
           <div style="display:flex;gap:10px;font-size:11px;font-weight:600;margin-top:2px;">
-            <a href="${infoHref}" target="_blank" rel="noopener noreferrer">Info</a>
-            <a href="${escapeHtml(nav.href)}" ${target}>Navigate</a>
+            <a href="${escapeHtml(safeUrl(infoHref))}" target="_blank" rel="noopener noreferrer">Info</a>
+            <a href="${escapeHtml(safeUrl(nav.href))}" ${target}>Navigate</a>
           </div>
         </div>
       `;
@@ -501,27 +511,13 @@ class CariMakanHalalCard extends HTMLElement {
 
   _syncMapTiles(L) {
     if (!this._map) return;
-    const dark = this._isDarkTiles();
-    if (this._lastDark === dark && this._tileLayer) return;
-    this._lastDark = dark;
-    if (this._tileLayer) {
-      this._map.removeLayer(this._tileLayer);
-    }
-    if (dark) {
-      this._tileLayer = L.tileLayer(
-        "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-        {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap &copy; CARTO | CariMakanHalal',
-        }
-      ).addTo(this._map);
-    } else {
-      this._tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        referrerPolicy: "strict-origin-when-cross-origin",
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | CariMakanHalal',
-      }).addTo(this._map);
-    }
+    this.classList.toggle("dark", this._isDarkTiles());
+    if (this._tileLayer) return;
+    this._tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      referrerPolicy: "strict-origin-when-cross-origin",
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | CariMakanHalal',
+    }).addTo(this._map);
   }
 
   _fitOrCenter(force = false) {
@@ -605,8 +601,8 @@ class CariMakanHalalCard extends HTMLElement {
             <div style="font-weight:700;font-size:13px;margin-bottom:3px;">${escapeHtml(cleanPremiseName(item.name))}</div>
             <div style="font-size:11px;opacity:0.75;margin-bottom:6px;">${expText}${escapeHtml(distText)}</div>
             <div style="display:flex;gap:10px;font-size:11px;font-weight:600;">
-              <a href="${escapeHtml(infoHref)}" target="_blank" rel="noopener noreferrer">Info</a>
-              <a href="${escapeHtml(nav.href)}" ${nav.external ? 'target="_blank" rel="noopener noreferrer"' : ""}>Navigate</a>
+              <a href="${escapeHtml(safeUrl(infoHref))}" target="_blank" rel="noopener noreferrer">Info</a>
+              <a href="${escapeHtml(safeUrl(nav.href))}" ${nav.external ? 'target="_blank" rel="noopener noreferrer"' : ""}>Navigate</a>
             </div>
           </div>
         `;
@@ -788,6 +784,9 @@ class CariMakanHalalCard extends HTMLElement {
             width: 100%;
             border-bottom: 1px solid var(--cmh-border);
             z-index: 1;
+          }
+          :host(.dark) .leaflet-tile-pane {
+            filter: invert(0.9) hue-rotate(180deg) brightness(1.1) contrast(1.1) saturate(0.35);
           }
           .cmh-loc-btn {
             display: flex !important;
@@ -1010,6 +1009,7 @@ class CariMakanHalalCard extends HTMLElement {
 
   _updateDynamicParts() {
     if (!this.shadowRoot || !this._initialized) return;
+    this.classList.toggle("dark", this._isDarkTiles());
 
     const coords = this._getActiveCoords();
     const subEl = this.shadowRoot.getElementById("cmh-sub");
@@ -1127,7 +1127,7 @@ class CariMakanHalalCard extends HTMLElement {
         </div>
         <div class="cmh-actions">
           ${this._config.show_map ? `<button class="cmh-act-map" data-key="${key}" type="button">Map</button>` : ""}
-          <a class="cmh-act-nav" href="${escapeHtml(nav.href)}" ${target}>Navigate</a>
+          <a class="cmh-act-nav" href="${escapeHtml(safeUrl(nav.href))}" ${target}>Navigate</a>
         </div>
       </div>
     `;
@@ -1154,7 +1154,7 @@ class CariMakanHalalCard extends HTMLElement {
       }
       const nav = buildNavigateAction(item);
       const target = nav.external ? 'target="_blank" rel="noopener noreferrer"' : "";
-      navBtn = `<a class="cmh-act-nav" href="${escapeHtml(nav.href)}" ${target}>Navigate</a>`;
+      navBtn = `<a class="cmh-act-nav" href="${escapeHtml(safeUrl(nav.href))}" ${target}>Navigate</a>`;
     }
 
     return `
@@ -1167,7 +1167,7 @@ class CariMakanHalalCard extends HTMLElement {
           </div>
         </div>
         <div class="cmh-actions">
-          <a class="cmh-act-info" href="${infoHref}" target="_blank" rel="noopener noreferrer" title="View on CariMakanHalal">i</a>
+          <a class="cmh-act-info" href="${escapeHtml(safeUrl(infoHref))}" target="_blank" rel="noopener noreferrer" title="View on CariMakanHalal">i</a>
           ${mapBtn}
           ${navBtn}
         </div>

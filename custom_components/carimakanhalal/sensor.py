@@ -92,6 +92,7 @@ class CariMakanHalalTotalPremisesSensor(CariMakanHalalEntity, SensorEntity):
     _attr_icon = "mdi:silverware-fork-knife"
     _attr_native_unit_of_measurement = "premises"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"covered_states"})
 
     def __init__(self, coordinator: CariMakanHalalCoordinator) -> None:
         super().__init__(coordinator, "total_premises")
@@ -122,6 +123,7 @@ class CariMakanHalalNewPlacesSensor(CariMakanHalalEntity, SensorEntity):
     _attr_icon = "mdi:store-plus"
     _attr_native_unit_of_measurement = "outlets"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"days", "outlets"})
 
     def __init__(self, coordinator: CariMakanHalalCoordinator) -> None:
         super().__init__(coordinator, "new_places")
@@ -152,6 +154,7 @@ class CariMakanHalalLocationNearbySensor(CariMakanHalalEntity, SensorEntity):
     _attr_icon = "mdi:map-marker-radius"
     _attr_native_unit_of_measurement = "places"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"nearby_points", "places"})
 
     def __init__(
         self,

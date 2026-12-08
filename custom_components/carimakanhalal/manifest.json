@@ -1,6 +1,9 @@
 {
   "domain": "carimakanhalal",
   "name": "CariMakanHalal",
+  "categories": [
+    "local_services"
+  ],
   "codeowners": [
     "@zubir2k"
   ],
@@ -20,5 +23,5 @@
     "python-carimakanhalal>=0.1.0"
   ],
   "single_config_entry": true,
-  "version": "0.4.1"
+  "version": "0.4.2"
 }

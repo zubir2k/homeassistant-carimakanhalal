@@ -1,0 +1,91 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "CariMakanHalal",
+        "description": "Sambung ke CariMakanHalal (carimakanhalal.com) untuk menjejak premis makanan halal yang disahkan JAKIM di sekitar rumah anda.",
+        "data": {
+          "radius_km": "Radius carian berdekatan (km)",
+          "max_results": "Keputusan maksimum dalam atribut sensor",
+          "default_query": "Kata kunci carian berdekatan lalai (pilihan, cth. kopi)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Tidak dapat menghubungi carimakanhalal.com. Sila cuba lagi nanti."
+    },
+    "abort": {
+      "already_configured": "CariMakanHalal telah pun dikonfigurasi."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pilihan CariMakanHalal",
+        "data": {
+          "radius_km": "Radius carian berdekatan (km)",
+          "max_results": "Keputusan maksimum dalam atribut sensor",
+          "default_query": "Kata kunci carian berdekatan lalai (pilihan, cth. kopi)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total_premises": {
+        "name": "Jumlah premis disahkan"
+      },
+      "new_places": {
+        "name": "Tempat halal baharu"
+      },
+      "home_nearby": {
+        "name": "Berdekatan rumah"
+      },
+      "person_nearby": {
+        "name": "Berdekatan {person}"
+      }
+    }
+  },
+  "services": {
+    "search": {
+      "name": "Cari premis halal",
+      "description": "Cari premis makanan halal yang disahkan JAKIM mengikut kata kunci dan lokasi pilihan.",
+      "fields": {
+        "query": {
+          "name": "Pertanyaan",
+          "description": "Kata kunci untuk dicari (cth. kopi, nasi, subway)."
+        },
+        "entity_id": {
+          "name": "Entiti lokasi",
+          "description": "Entiti zon atau orang dengan koordinat GPS (lalai kepada zone.home)."
+        },
+        "latitude": {
+          "name": "Latitud",
+          "description": "Latitud eksplisit (menggantikan entity_id)."
+        },
+        "longitude": {
+          "name": "Longitud",
+          "description": "Longitud eksplisit (menggantikan entity_id)."
+        },
+        "limit": {
+          "name": "Had",
+          "description": "Bilangan keputusan maksimum untuk dipaparkan."
+        }
+      }
+    },
+    "get_new_places": {
+      "name": "Dapatkan tempat halal baharu",
+      "description": "Dapatkan premis halal yang baru disahkan daripada CariMakanHalal.",
+      "fields": {
+        "state": {
+          "name": "Negeri",
+          "description": "Penapis negeri Malaysia pilihan (cth. Selangor, Kuala Lumpur)."
+        },
+        "limit": {
+          "name": "Had",
+          "description": "Bilangan premis maksimum untuk dipaparkan."
+        }
+      }
+    }
+  }
+}

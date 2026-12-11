@@ -125,3 +125,47 @@ def test_sample_models_compatibility() -> None:
         locations={"person.zubir": loc},
     )
     assert data.locations["person.zubir"].label == "Zubir"
+
+
+async def test_diagnostics_counts_nearby_points_from_locations() -> None:
+    from custom_components.carimakanhalal.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    snap = MapSnapshot(
+        revision="14339-abc",
+        query="",
+        total_listings=1,
+        peninsular_count=1,
+        east_count=0,
+        locations=[SnapshotPoint(lat=2.99, lng=101.79, count=1, tags=("kopi",))],
+    )
+    np_resp = NewPlacesResponse(
+        days=[NewPlacesDay(day="2026-11-28", groups=[NewPlacesGroup(comp_code="C1", label="B1", outlets=[])])],
+        last_refresh="2026-11-28",
+    )
+    loc = CariMakanHalalLocationData(
+        entity_id="person.zubir",
+        label="Zubir",
+        lat=2.992,
+        lng=101.79,
+        nearby_points=[
+            (SnapshotPoint(lat=2.99, lng=101.79, count=2, tags=("kopi",)), 0.2),
+            (SnapshotPoint(lat=2.98, lng=101.78, count=1, tags=("teh",)), 0.5),
+        ],
+    )
+    data = CariMakanHalalData(
+        revision="14339-abc",
+        coverage=["MY-10"],
+        snapshot=snap,
+        new_places=np_resp,
+        locations={"person.zubir": loc},
+    )
+    entry = MagicMock()
+    entry.options = {"radius_km": 5.0}
+    entry.runtime_data = MagicMock(data=data)
+
+    diag = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    assert diag["nearby_points_count"] == 2
+    assert diag["revision"] == "14339-abc"
+    assert diag["total_listings"] == 1

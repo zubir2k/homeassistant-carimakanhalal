@@ -18,6 +18,10 @@
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/zubir2k/homeassistant-carimakanhalal/issues",
+  "loggers": [
+    "carimakanhalal",
+    "custom_components.carimakanhalal"
+  ],
   "quality_scale": "silver",
   "requirements": [
     "python-carimakanhalal>=0.1.0"

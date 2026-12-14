@@ -1,4 +1,4 @@
-![CariMakanHalal](custom_components/carimakanhalal/brand/logo.png)
+![CariMakanHalal](custom_components/carimakanhalal/brand/logo@2x.png)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/zubir2k/homeassistant-carimakanhalal?style=social)](https://github.com/zubir2k/homeassistant-carimakanhalal/stargazers)
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/default)
@@ -66,10 +66,10 @@ dark_tiles: auto
 
 ```yaml
 alias: Notify on New Halal Places in Selangor
-trigger:
-  - platform: state
+triggers:
+  - trigger: state
     entity_id: sensor.carimakanhalal_new_places
-action:
+actions:
   - action: carimakanhalal.get_new_places
     data:
       state: Selangor

@@ -1,6 +1,7 @@
 ![CariMakanHalal](custom_components/carimakanhalal/brand/logo.png)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/zubir2k/homeassistant-carimakanhalal?style=social)](https://github.com/zubir2k/homeassistant-carimakanhalal/stargazers)
+[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/default)
 [![hacs_badge](https://img.shields.io/badge/HACS-Integration-41BDF5.svg)](https://github.com/hacs/integration)
 ![GitHub all releases](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=Download%20Count&suffix=%20installs&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.carimakanhalal.total)
 [![Buy](https://img.shields.io/badge/Belanja-Coffee-yellow.svg)](https://zubirco.de/buymecoffee)
@@ -30,7 +31,7 @@
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=zubir2k&repository=homeassistant-carimakanhalal&category=integration)
 
-1. Click the button above (or add `https://github.com/zubir2k/homeassistant-carimakanhalal` as a custom repository in HACS / **Settings > Marketplace**).
+1. Open **HACS** (or **Settings > Marketplace** on Home Assistant 2026.11+) and search for **CariMakanHalal** (or click the button above; if it doesn't appear yet, add `https://github.com/zubir2k/homeassistant-carimakanhalal` as a custom repository of type **Integration** as a fallback).
 2. Download **CariMakanHalal** and restart Home Assistant.
 
 ### Manual Installation

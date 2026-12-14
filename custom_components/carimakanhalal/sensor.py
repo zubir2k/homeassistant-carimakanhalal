@@ -77,7 +77,10 @@ async def async_setup_entry(
             uid = reg.unique_id
             if not uid.startswith(entry_prefix) or uid in wanted_uids:
                 continue
-            _LOGGER.info("Removing %s: person no longer has GPS coordinates", reg.entity_id)
+            slug = uid[len(entry_prefix) :]
+            if hass.states.get(f"person.{slug}") is not None:
+                continue
+            _LOGGER.info("Removing %s: person.%s no longer exists", reg.entity_id, slug)
             ent_reg.async_remove(reg.entity_id)
             added.discard(uid)
 

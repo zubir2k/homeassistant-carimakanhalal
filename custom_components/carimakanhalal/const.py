@@ -5,7 +5,7 @@ from datetime import timedelta
 
 DOMAIN = "carimakanhalal"
 NAME = "CariMakanHalal"
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 
 ATTRIBUTION = "Data provided by CariMakanHalal (carimakanhalal.com) & JAKIM"
 

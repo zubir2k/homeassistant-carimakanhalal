@@ -1,4 +1,4 @@
-const CARD_VERSION = "0.4.3";
+const CARD_VERSION = "0.4.4";
 const STATIC_BASE = new URL(".", import.meta.url).href.replace(/\/$/, "");
 
 const CMH_LOGO_SVG = `
